@@ -79,13 +79,35 @@ def report(db,start,end,period):
     write(76,"Weekly report" if period.startswith("week") else "Daily report",22,(1,1,1))
     write(140,f"{start} to {end}",13)
     y=180
+    def add_line(t,size=11):
+        nonlocal y,page
+        if y>765:
+            page=out.new_page(width=595,height=842)
+            write(40,"JEE STUDY HUB  /  REVIEW CONTINUED",11)
+            y=75
+        write(y,t,size);y+=20
     for subject in ("Physics","Chemistry","Mathematics"):
-        write(y,f"{subject}  |  {marked[subject]} of {counts[subject]} questions show work",11)
-        y+=25
-    y+=20
-    for line in lines[:20]:
-        write(y,line);y+=19
-    write(min(780,y+35),"Marks indicate visible edits. Accuracy requires checking your solutions.",9)
+        add_line(f"{subject}  |  {marked[subject]} of {counts[subject]} questions show work")
+    y+=15
+    add_line("SELF-MARKED PERFORMANCE",10)
+    results=db.execute("""SELECT subject,chapter,result,count(*) n FROM performance
+       WHERE day BETWEEN ? AND ? GROUP BY subject,chapter,result ORDER BY subject,chapter""",
+       (str(start),str(end))).fetchall()
+    grouped={}
+    for r in results:
+        key=(r["subject"],r["chapter"] or "Unclassified")
+        grouped.setdefault(key,{})[r["result"]]=r["n"]
+    if not grouped:add_line("No self-marked results recorded yet.",10)
+    for (subject,chapter),counts_by_result in grouped.items():
+        right=counts_by_result.get("right",0);wrong=counts_by_result.get("wrong",0)
+        skipped=counts_by_result.get("skip",0)
+        accuracy=f"{100*right/(right+wrong):.0f}% accuracy" if right+wrong else "No scored answers"
+        add_line(f"{subject} / {chapter}: {right} right, {wrong} wrong, {skipped} skipped | {accuracy}"[:94],10)
+    y+=15
+    add_line("PACKET ACTIVITY",10)
+    for line in lines:add_line(line,10)
+    y+=12
+    add_line("Visible edits indicate work. Accuracy uses self-marked results.",9)
     path=HOME/"Reports"/(period+".pdf")
     atomic(path,out.tobytes(garbage=3,deflate=True));out.close()
     db.execute("INSERT OR REPLACE INTO reports VALUES(?,?,?)",(period,str(path),now().isoformat()))
