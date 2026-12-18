@@ -35,12 +35,21 @@ def inspect_upload(day, data):
     state="done" if len(changed)==len(manifest["questions"]) and changed else "working"
     folder=HOME/("Done" if state=="done" else "Working")/day
     folder.mkdir(parents=True,exist_ok=True)
-    atomic(folder/"Submission.pdf",data)
+    dest=folder/"Submission.pdf"
     db=connect()
     try:
+        previous=db.execute("SELECT path FROM submissions WHERE day=?",(day,)).fetchone()
+        old=Path(previous[0]) if previous else None
+        if old and old.is_file():
+            history=HOME/"Submission History"/day
+            history.mkdir(parents=True,exist_ok=True)
+            shutil.copy2(old,history/(now().strftime("%H%M%S%f")+".pdf"))
+        atomic(dest,data)
         db.execute("INSERT OR REPLACE INTO submissions VALUES(?,?,?,?,?)",
-                   (day,str(folder/"Submission.pdf"),state,json.dumps(changed),now().isoformat()))
+                   (day,str(dest),state,json.dumps(changed),now().isoformat()))
         db.commit()
+        if old and old.resolve()!=dest.resolve() and old.is_file() and HOME.resolve() in old.resolve().parents:
+            old.unlink()
     finally:db.close()
     return {"state":state,"marked":len(changed),"total":len(manifest["questions"])}
 
