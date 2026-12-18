@@ -8,6 +8,21 @@ LINE=(.78,.83,.84); PAPER=(.96,.97,.96)
 def text(page,x,y,s,size=10,color=INK,font="helv"):
     page.insert_text((x,y),str(s).encode("latin-1","replace").decode("latin-1"),fontsize=size,fontname=font,color=color)
 
+def layout(questions):
+    """Use full-width cards for single-column source pages."""
+    result=[];page=1;slot=0;wide_before=None
+    for q in questions:
+        b=json.loads(q["box"]);wide=(b[2]-b[0])>.70
+        capacity=4
+        if slot and (wide!=wide_before or slot>=capacity):
+            page+=1;slot=0
+        x=18 if wide else 18+(slot%2)*281
+        y=28+slot*199 if wide else 28+(slot//2)*399
+        result.append({"page":page,"x":x,"y":y,"width":551 if wide else 270,
+                       "height":190 if wide else 385})
+        slot+=1;wide_before=wide
+    return result
+
 def render(path,day,questions,events):
     out=fitz.open()
     cover=out.new_page(width=595,height=842)
@@ -39,12 +54,14 @@ def render(path,day,questions,events):
     text(cover,45,799,"Answers are kept separate. Source details are in the packet manifest.",8,MUTED)
     opened={}
     try:
-        for i,q in enumerate(questions):
-            if i%4==0:
+        placements=layout(questions);last_page=0
+        for i,(q,place) in enumerate(zip(questions,placements)):
+            if place["page"]!=last_page:
+                last_page=place["page"]
                 page=out.new_page(width=595,height=842)
-                text(page,20,18,f"JEE STUDY HUB  |  {day}  |  {i//4+1}",8,TEAL,"hebo")
-            slot=i%4; x=18+(slot%2)*281; y=28+(slot//2)*399
-            page.draw_rect(fitz.Rect(x,y,x+270,y+385),color=LINE,width=.8)
+                text(page,20,18,f"JEE STUDY HUB  |  {day}  |  {last_page}",8,TEAL,"hebo")
+            x,y,w,h=place["x"],place["y"],place["width"],place["height"]
+            page.draw_rect(fitz.Rect(x,y,x+w,y+h),color=LINE,width=.8)
             text(page,x+8,y+15,f'{q["subject"]}  |  Q{i+1}',9,INK,"hebo")
             text(page,x+8,y+28,(q.get("chapter") or "General revision")[:43],8,MUTED)
             doc=opened.get(q["path"])
@@ -53,11 +70,11 @@ def render(path,day,questions,events):
             src=doc[q["page"]-1]; b=json.loads(q["box"]); r=src.rect
             clip=fitz.Rect(b[0]*r.width,b[1]*r.height,b[2]*r.width,b[3]*r.height)
             pix=src.get_pixmap(matrix=fitz.Matrix(2.3,2.3),clip=clip,alpha=False,annots=False)
-            height=min(215,256*clip.height/clip.width)
-            page.insert_image(fitz.Rect(x+7,y+36,x+263,y+36+height),pixmap=pix,keep_proportion=True)
+            height=min(90 if h<300 else 215,(w-14)*clip.height/clip.width)
+            page.insert_image(fitz.Rect(x+7,y+36,x+w-7,y+36+height),pixmap=pix,keep_proportion=True)
             text(page,x+8,y+50+height,"Working",8,TEAL,"hebo")
-            for ly in range(int(y+65+height),int(y+377),22):
-                page.draw_line((x+8,ly),(x+262,ly),color=LINE,width=.35)
+            for ly in range(int(y+65+height),int(y+h-8),18 if h<300 else 22):
+                page.draw_line((x+8,ly),(x+w-8,ly),color=LINE,width=.35)
         out.save(str(path),garbage=3,deflate=True)
     finally:
         for d in opened.values():d.close()

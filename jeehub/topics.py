@@ -75,3 +75,15 @@ def kind_match(name, path="", status=""):
     if re.search(r"\b(homework|worksheet|practice|questions|subjective|objective|assignment|sheet)\b",text):return "practice"
     if "modules" in str(path).lower():return "module"
     return "other"
+
+def question_topic(text,subject):
+    """Strong question cues override a broad running header."""
+    if subject=="Physics":
+        patterns=[
+          ("Mechanical Properties of Solids",r"young.?s modulus|shear modulus|bulk modulus|elasticity|stretching (?:a |an |another )?wire|suspended from a wire|stress and strain|rubber cord|elongation|3Y\s*=\s*K"),
+          ("Surface Tension",r"surface tension|capillary|angle of contact|surface energy|soap bubble"),
+          ("Viscosity",r"viscosity|viscous|stokes.? law|terminal velocity|falls through a syrup|sphere is dropped|small drop of water falls|spherical solid ball is dropped"),
+          ("Fluids",r"bernoulli|buoyant|buoyancy|hydrostatic")]
+        for topic,pattern in patterns:
+            if re.search(pattern,text,re.I):return topic
+    return None

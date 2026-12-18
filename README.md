@@ -12,7 +12,7 @@ A local study workspace for macOS. It collects Telegram documents, indexes quest
 - Taildrop checks the configured personal iPad every five minutes and sends newly published packets. The dashboard also serves PDFs directly. Received Taildrop PDFs with a recognizable date are routed to Working when their pages match the packet. Other files go to Needs Review.
 - At 23:00 IST the reviewer generates a daily PDF report. Sunday also produces a weekly report. A missed daily report is recovered the next day when possible.
 - Annotated PDFs uploaded through the dashboard go to Working when some question areas have edits. When all areas have edits they go to Done. You can also mark a submission complete explicitly. Visible edits are counted without assuming correctness. Self-marked results drive spaced revision intervals of 1, 3, 7 or 14 days.
-- The dashboard can trigger checks, indexing, planning and reports. Its question interface uses Ollama on localhost. Schedule focus can be saved and tomorrow's unsubmitted packet rebuilt with the prior version retained.
+- The dashboard shows homework, backlog, timetable entries and estimated study blocks. It can trigger checks, indexing, planning and reports. Its question interface uses Ollama on localhost. Schedule focus can be saved and tomorrow's unsubmitted packet rebuilt with the prior version retained.
 
 ## Local files
 
@@ -28,7 +28,7 @@ python3 -m venv .venv
 .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/python -m jeehub init
 .venv/bin/python -m jeehub index
-.venv/bin/python scripts/install.py --host YOUR_TAILSCALE_IP
+.venv/bin/python scripts/install.py --host YOUR_TAILSCALE_IP --peer YOUR_IPAD_HOSTNAME
 ```
 
 Initialization imports the existing local JEE Telegram archive, timetable evidence and historical packet references. It copies the existing authorized Telegram session when available. On a fresh machine without that archive, adapt the private configuration and authenticate Telegram before starting the collector. Set the `taildrop_peer` setting in the local database to the intended personal iPad's Tailscale hostname. Never expose the dashboard to the public internet.
@@ -47,7 +47,7 @@ Open `http://YOUR_TAILSCALE_IP:8765` on a device connected to the same Tailscale
 .venv/bin/python scripts/install.py --remove
 ```
 
-The installer uses per-user launchd jobs. Removing jobs preserves study data. Logs are in the local data directory. A running dashboard does not prove that a packet has been published. Check the packet date and workflow status.
+The installer uses per-user launchd jobs, including a 23:00 review trigger. Removing jobs preserves study data. Logs are in the local data directory. A running dashboard does not prove that a packet has been published. Check the packet date and workflow status.
 
 ## Limits and recovery
 

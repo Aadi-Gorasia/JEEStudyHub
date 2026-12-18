@@ -12,7 +12,7 @@ from .topics import SUBJECTS, kind_match, subject_match, topic_match
 
 ROOT = Path(__file__).resolve().parent.parent
 OCR = HOME / "bin/ocr"
-LABEL = re.compile(r"^\s*(?:Q(?:uestion)?\s*)?(\d{1,3})[.)]\s+(\S.*)", re.I)
+LABEL = re.compile(r"^\s*(?:Q(?:uestion)?[.\s]*)?(\d{1,3})(?:[.)]\s+|\s+)(\S.*)", re.I)
 KEY = re.compile(r"\b(answer\s*key|solutions?|hints|solved examples|illustrations?)\b", re.I)
 CUE = re.compile(r"\b(which|what|find|calculate|determine|select|choose|given|if|value|number|equation|is|are|let|when|how|the)\b|\?|\([a-d]\)",re.I)
 
@@ -75,7 +75,7 @@ def regions(lines):
     starts=[]
     for line in lines:
         m=LABEL.match(line["text"])
-        if m and 0<int(m.group(1))<100 and line.get("confidence",1)>=.55 and len(m.group(2))>=8 and not re.match(r"^\(?[a-d]\)?[.\s]*$",m.group(2),re.I):
+        if m and 0<int(m.group(1))<100 and line.get("confidence",1)>=.55 and len(m.group(2))>=8 and (not m.group(2)[0].isdigit() or line["text"].lstrip().lower().startswith("q")) and not re.match(r"^\(?[a-d]\)?[.\s]*$",m.group(2),re.I):
             starts.append((int(m.group(1)),line))
     if not starts:return []
     left=sum(x[1]["box"][0]<.47 for x in starts)
@@ -89,21 +89,38 @@ def regions(lines):
     results=[]
     for col,group in enumerate(groups):
         group.sort(key=lambda x:x[1]["box"][1])
-        x0,x1=(.015,.49) if columns==2 and col==0 else ((.49,.99) if columns==2 else (.025,.975))
+        x0,x1=(.015,.49) if columns==2 and col==0 else ((.49,.99) if columns==2 else (.005,.995))
         for i,(n,line) in enumerate(group):
             y0=max(.015,line["box"][1]-.004)
             end=group[i+1][1]["box"][1]-.006 if i+1<len(group) else .955
             y1=min(end,.955)
-            if y1-y0<.025:continue
+            # Even low-confidence numbering and answer headings end a crop.
+            for l in lines:
+                lx,ly,_,_=l["box"]
+                if not (x0<=lx<x1 and y0+.012<ly<y1):continue
+                t=l["text"].strip()
+                heading=re.match(r"^(?:answer\s*key|key|answers?|hints|explanations?)\b|^solutions?\s*(?:[:\-]|$|\d)",t,re.I)
+                next_number=(lx<x0+.075 and re.match(r"^\d{1,3}[.)](?:\s|$)",t))
+                key_row=re.match(r"^\d{1,3}[.)]\s*\([a-d]\)",t,re.I)
+                if heading or next_number or key_row:y1=min(y1,ly-.006)
+            if y1-y0<.012:continue
             content=[l for l in lines if x0<=l["box"][0]<x1 and y0<=l["box"][1]<y1]
             content.sort(key=lambda l:(l["box"][1],l["box"][0]))
+            # For multiple-choice items, stop at the final option. This
+            # excludes graphical answer-key bars immediately below the item.
+            option_lines=[l for l in content if re.search(r"\([a-d]\)",l["text"],re.I)]
+            labels=set(re.findall(r"\(([a-d])\)"," ".join(l["text"] for l in option_lines),re.I))
+            d_lines=[l for l in option_lines if re.search(r"\(d\)",l["text"],re.I)]
+            if len(labels)>=3 and d_lines:
+                stop=max(l["box"][3] for l in d_lines)+.006
+                content=[l for l in content if l["box"][1]<stop]
+                y1=min(y1,stop)
             text=" ".join(l["text"] for l in content)
             stem=LABEL.match(line["text"]).group(2)
             options=len(re.findall(r"\([a-d]\)",text,re.I))
             strong=re.search(r"\b(which|what|find|calculate|determine|select|choose|given|how|value|number|equation|correct|following|equal|equals|then|is|are)\b|\?",stem,re.I)
             if re.match(r"^\([a-d]\)",stem,re.I):continue
-            if len(text)<32 or not (strong or options>=2) or KEY.search(stem[:50]):continue
-            if re.search(r"\b(answer key|solution|explanation)\b",stem[:45],re.I):continue
+            if len(text)<24 or not (strong or options>=2) or KEY.match(stem.strip()):continue
             # End at the last recognized line plus a small margin.
             y1=min(y1,max((l["box"][3] for l in content),default=y1)+.008)
             if y1-y0>.32:continue
@@ -164,7 +181,7 @@ def index_document(db,row,max_pages=12):
         cursor=row["cursor"]
         for page_no in range(cursor,min(len(pdf),cursor+max_pages)):
             page=pdf[page_no]; lines=pdf_lines(page)
-            if sum(len(l["text"].strip()) for l in lines)<120 and row["kind"] in ("dpp","practice"):
+            if (sum(len(l["text"].strip()) for l in lines)<120 and row["kind"] in ("dpp","practice")) or (row["kind"]=="practice" and page.get_images()):
                 lines=image_lines(page)
             heading=" ".join(l["text"] for l in sorted(lines,key=lambda x:x["box"][1]) if l["box"][1]<.13)
             # Chapter changes are accepted only from the running header.
@@ -175,7 +192,8 @@ def index_document(db,row,max_pages=12):
                 chapter=title_chapter or header_topic
             hint=db.execute("SELECT chapter FROM page_hints WHERE doc=? AND page=?",(row["hash"],page_no+1)).fetchone()
             actual=hint[0] if hint else chapter
-            if not KEY.search(heading) and row["kind"] in ("module","dpp","practice"):
+            key_heading=any(KEY.match(l["text"].strip()) for l in lines if l["box"][1]<.13)
+            if not key_heading and row["kind"] in ("module","dpp","practice"):
                 for n,box,text in regions(lines):
                     q=qid(row["hash"],page_no+1,n)
                     db.execute("""INSERT INTO questions
@@ -215,6 +233,22 @@ def run_index(db, pages=80):
         if not progress:break
     return done
 
+def trim_rule(page,box):
+    """Exclude wide blue answer-key rules below a question."""
+    r=page.rect; x0,y0,x1,y1=box
+    clip=pymupdf.Rect(x0*r.width,y0*r.height,x1*r.width,y1*r.height)
+    pix=page.get_pixmap(matrix=pymupdf.Matrix(1,1),clip=clip,alpha=False,colorspace=pymupdf.csRGB)
+    data=pix.samples;w,h=pix.width,pix.height
+    for y in range(max(3,int(h*.30)),h):
+        n=0
+        for x in range(w):
+            i=y*pix.stride+x*3
+            red,green,blue=data[i:i+3]
+            if blue>red*1.35 and blue>green*1.08 and blue>105:n+=1
+        if n>w*.35:
+            return [x0,y0,x1,max(y0+.015,y0+(y-2)/h*(y1-y0))]
+    return box
+
 def verify_question(db,row):
     """Check the visible page with local OCR before a question is published."""
     import json
@@ -232,6 +266,8 @@ def verify_question(db,row):
     candidates=[r for r in found if r[0]==row["number"] and abs(r[1][1]-b[1])<.055]
     if not candidates:return None
     n,box,text=min(candidates,key=lambda r:abs(r[1][1]-b[1]))
+    with pymupdf.open(row["path"]) as pdf:
+        box=trim_rule(pdf[row["page"]-1],box)
     return {**dict(row),"box":json.dumps(box),"text":text,"fingerprint":fingerprint(text)}
 
 def hydrate_chapter(db,chapter,subject,goal=35,max_pages=100):

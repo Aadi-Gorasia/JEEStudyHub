@@ -22,8 +22,15 @@ def references(db,day):
             if re.search(r"\b(dpp|dpps)\b",line,re.I):kind="dpp"
             if re.search(r"\bmodule\b",line,re.I):kind="module"
             m=SECTION.search(line)
+            if re.search(r"\b(subjective|buffer qs|practice questions)\b",line,re.I) and re.search(r"[:\-–]",line):
+                tail=re.split(r"[:\-–]",line,maxsplit=1)[-1]
+                ranges=[(int(a),int(b or a)) for a,b in NUMBERS.findall(tail)]
+                source="subjective" if "subjective" in line.lower() else "buffer" if "buffer" in line.lower() else None
+                refs.append({"kind":"practice","source":source,"section":None,"ranges":ranges,
+                             "complete":bool(re.search(r"\b(all|complete)\b",tail,re.I))})
             if m:
-                section=("intext" if m[1].lower().replace("-","").replace(" ","")=="intext" else "exercise")+m[2]
+                is_intext=m[1].lower().replace("-","").replace(" ","")=="intext" or "intext" in line[:m.start()].lower()
+                section=("intext" if is_intext else "exercise")+m[2]
                 nums=line[m.end():]
                 ranges=[(int(a),int(b or a)) for a,b in NUMBERS.findall(nums)]
                 refs.append({"kind":kind,"section":section,"ranges":ranges,
@@ -60,6 +67,7 @@ def matches(q,hw):
     if not hw or not hw["chapter"] or (q["chapter"] or "").casefold()!=hw["chapter"].casefold():return False
     for r in hw["refs"]:
         if r["kind"] and r["kind"]!=q["kind"]:continue
+        if r.get("source") and r["source"] not in q["title"].lower():continue
         if not r["complete"] and not any(a<=q["number"]<=b for a,b in r["ranges"]):continue
         if r["section"]:
             section=section_at(q["path"],q["page"],json.loads(q["box"])[1])

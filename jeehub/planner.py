@@ -56,12 +56,14 @@ def recover(db):
         except (OSError,ValueError,KeyError):continue
     db.commit()
 
-def select(db, day, subject, tests, homework, needed=20):
+def select(db, day, subject, tests, homework, needed=20, override=None):
     exam=[topic_match(e["topic"],subject) or e["topic"] for e in tests if e["subject"]==subject]
     # A test within two days takes the main chapter. Otherwise use current homework.
     close=any(e["subject"]==subject and e["day"]<=str(day+timedelta(days=2)) for e in tests)
     from .learning import due_chapter
-    chapter=(exam[0] if close and exam else homework.get(subject)) or due_chapter(db,day,subject) or (exam[0] if exam else None)
+    exam_selected=bool(exam and (close or day.weekday()%2==0))
+    revision=due_chapter(db,day,subject)
+    chapter=override or (exam[0] if exam_selected else None) or (revision if day.weekday()%3==1 else None) or homework.get(subject) or revision or (exam[0] if exam else None)
     related={"Surface Tension":{"Fluids"},"Viscosity":{"Fluids"}}
     if chapter:
         from .indexer import hydrate_chapter
@@ -80,6 +82,12 @@ def select(db, day, subject, tests, homework, needed=20):
         from .indexer import verify_question
         verified=verify_question(db,r)
         if not verified:return False
+        from .topics import question_topic
+        detected=question_topic(verified["text"],subject)
+        if detected and chapter and detected!=chapter and detected not in related.get(chapter,set()):return False
+        if detected:
+            verified["chapter"]=detected
+            if detected!=chapter:reason="Related chapter practice"
         fp=verified["fingerprint"]
         if fp and (fp in fps or db.execute("SELECT 1 FROM assigned WHERE fingerprint=?",(fp,)).fetchone()):return False
         ids.add(r["id"])
@@ -87,24 +95,23 @@ def select(db, day, subject, tests, homework, needed=20):
         picked.append({**verified,"reason":reason})
         return True
     exact=[r for r in rows if chapter and (r["chapter"] or "").casefold()==chapter.casefold()]
-    # Use available matching or closely related DPPs before filling from modules.
+    from .homework import references, matches
+    hw=references(db,day).get(subject)
+    if hw and hw["chapter"]==chapter:
+        for r in exact:
+            if len(picked)>=needed//2:break
+            if matches(r,hw):add(r,"Referenced homework")
+    # Reserve half for available chapter practice, then use referenced module work.
+    for r in exact:
+        if len(picked)>=needed//2:break
+        if r["kind"] in ("dpp","practice"):add(r,"Chapter practice")
     for r in rows:
         if len(picked)>=needed//2:break
         if r["kind"] in ("dpp","practice") and r["chapter"] in related.get(chapter,set()):
             add(r,"Related chapter practice")
-    from .homework import references, matches
-    hw=references(db,day).get(subject)
-    if hw and hw["chapter"]==chapter and hw["refs"]:
-        for r in exact:
-            if len(picked)>=needed//2:break
-            if matches(r,hw):add(r,"Referenced homework")
-    # Prefer DPP and other practice material from the same chapter.
-    for r in exact:
-        if len(picked)>=needed//2:break
-        if r["kind"] in ("dpp","practice"):add(r,"Chapter practice")
     for r in exact:
         if len(picked)>=needed:break
-        if r["kind"]=="module":add(r,"Upcoming test chapter" if close else "Current homework chapter")
+        if r["kind"]=="module":add(r,"Upcoming test chapter" if exam_selected else "Current homework chapter")
     # Related practice is labeled explicitly and never presented as the exact homework.
     for r in rows:
         if len(picked)>=needed:break
@@ -126,9 +133,11 @@ def build(day=None):
             recover(db)
             existing=db.execute("SELECT path FROM packets WHERE day=?",(day.isoformat(),)).fetchone()
             if existing and Path(existing[0]).is_file():return {"state":"existing","path":existing[0]}
+            job(db,"planner","running","Planning "+str(day))
             events,tests,homework=context(db,day)
             signature=input_signature(db,day)
             questions=[]
+            fallback_warnings=[]
             focus=setting(db,"focus:"+day.isoformat(),"All subjects")
             subjects=SUBJECTS if focus=="All subjects" else (focus,)
             for i,subject in enumerate(subjects):
@@ -136,13 +145,31 @@ def build(day=None):
                 target=(23 if i<2 else 22) if len(subjects)==3 and urgent else (24 if len(subjects)==1 else 20)
                 chosen=select(db,day,subject,tests,homework,needed=target)
                 if len(chosen)<20:
+                    candidates=db.execute("""SELECT q.chapter,count(*) n FROM questions q
+                      JOIN documents d ON d.hash=q.doc LEFT JOIN assigned a ON a.question=q.id
+                      WHERE d.subject=? AND d.kind='module' AND d.state='ready'
+                      AND a.question IS NULL AND q.chapter IS NOT NULL
+                      GROUP BY q.chapter HAVING count(*)>=20 ORDER BY n DESC""",(subject,)).fetchall()
+                    tried=set()
+                    for candidate in candidates:
+                        chapter=candidate["chapter"]
+                        if chapter in tried:continue
+                        tried.add(chapter)
+                        if chapter in {q.get("chapter") for q in chosen}:continue
+                        alternative=select(db,day,subject,[],{},target,override=chapter)
+                        if len(alternative)>=20:
+                            chosen=[{**q,"reason":"Backlog revision"} for q in alternative]
+                            fallback_warnings.append(f"{subject}: target source unavailable, using {chapter} revision")
+                            break
+                        if len(tried)>=5:break
+                if len(chosen)<20:
                     raise RuntimeError(f"{subject} has only {len(chosen)} unused indexed questions")
                 questions.extend({**q,"subject":subject} for q in chosen)
             # Verify source hashes once per packet before rendering.
             docs={q["doc"]:q["path"] for q in questions}
             for h,path in docs.items():
                 if sha(path)!=h:raise RuntimeError("Source changed during planning: "+Path(path).name)
-            from .render import render
+            from .render import render, layout
             DAILY.mkdir(parents=True,exist_ok=True)
             dest=DAILY/day.isoformat()
             if dest.exists():raise RuntimeError("A packet folder already exists and needs inspection")
@@ -150,9 +177,9 @@ def build(day=None):
                 stage=Path(tmp)/"packet";stage.mkdir()
                 render(stage/"Packet.pdf",day,questions,events)
                 m={"day":day.isoformat(),"created":now().isoformat(),"focus":focus,"input_signature":signature,
-                   "pdf_sha256":sha(stage/"Packet.pdf"),"questions":questions,
-                   "warnings":[f'{s} has fewer than 8 matching practice questions'
-                     for s in subjects if sum(q["subject"]==s and q["kind"] in ("dpp","practice") for q in questions)<8]}
+                   "pdf_sha256":sha(stage/"Packet.pdf"),"questions":questions,"layout":layout(questions),
+                   "warnings":fallback_warnings+[f'{s}: only {sum(q["subject"]==s and q["kind"]=="dpp" for q in questions)} verified DPP questions selected'
+                     for s in subjects if sum(q["subject"]==s and q["kind"]=="dpp" for q in questions)<8]}
                 atomic(stage/"manifest.json",json.dumps(m,ensure_ascii=False,indent=2).encode())
                 os.rename(stage,dest)
             recover(db)

@@ -15,22 +15,22 @@ def inspect_upload(day, data):
     with pymupdf.open(stream=data,filetype="pdf") as edited, pymupdf.open(base/"Packet.pdf") as original:
         if len(edited)!=len(original):raise ValueError("Page count differs from the original packet")
         changed=[]
+        placements=manifest.get("layout") or [
+            {"page":i//4+1,"x":18+(i%4%2)*281,"y":28+(i%4//2)*399,"width":270}
+            for i in range(len(manifest["questions"]))]
         for i in range(len(original)):
             a,b=original[i],edited[i]
             if abs(a.rect.width-b.rect.width)>2 or abs(a.rect.height-b.rect.height)>2:
                 raise ValueError("Page size differs from the original packet")
-            # Compare the visible work area of each question, including PDF annotations.
-            if i==0:continue
-            for slot in range(4):
-                qi=(i-1)*4+slot
-                if qi>=len(manifest["questions"]):break
-                x=18+(slot%2)*281; y=28+(slot//2)*399
-                rect=pymupdf.Rect(x+6,y+35,x+264,y+378)
-                pa=a.get_pixmap(clip=rect,alpha=False,annots=True)
-                pb=b.get_pixmap(clip=rect,alpha=False,annots=True)
-                if len(pa.samples)!=len(pb.samples):raise ValueError("Inconsistent page rendering")
-                diff=sum(abs(x-y)>45 for x,y in zip(pa.samples,pb.samples))
-                if diff>120:changed.append(manifest["questions"][qi]["id"])
+        for qi,place in enumerate(placements):
+            a,b=original[place["page"]],edited[place["page"]]
+            x,y,w=place["x"],place["y"],place["width"]
+            rect=pymupdf.Rect(x+6,y+35,x+w-6,y+place.get("height",385)-7)
+            pa=a.get_pixmap(clip=rect,alpha=False,annots=True)
+            pb=b.get_pixmap(clip=rect,alpha=False,annots=True)
+            if len(pa.samples)!=len(pb.samples):raise ValueError("Inconsistent page rendering")
+            diff=sum(abs(x-y)>45 for x,y in zip(pa.samples,pb.samples))
+            if diff>120:changed.append(manifest["questions"][qi]["id"])
     state="done" if len(changed)==len(manifest["questions"]) and changed else "working"
     folder=HOME/("Done" if state=="done" else "Working")/day
     folder.mkdir(parents=True,exist_ok=True)
@@ -106,6 +106,8 @@ def tick(force=False):
                     if not db.execute("SELECT 1 FROM reports WHERE period=?",(period,)).fetchone():
                         report(db,yesterday-timedelta(days=6),yesterday,period)
             if not force and now().hour<23:return "Waiting until 23:00"
+            if not force and not db.execute("SELECT 1 FROM packets WHERE day=?",(str(today),)).fetchone():
+                return "No packet for today"
             report(db,today,today,"day-"+str(today))
             if today.weekday()==6:
                 report(db,today-timedelta(days=6),today,"week-"+str(today))

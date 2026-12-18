@@ -53,7 +53,8 @@ def tick():
                 with tempfile.TemporaryDirectory(dir=HOME) as tmp:
                     file=Path(tmp)/("JEE-"+row["day"]+".pdf")
                     shutil.copyfile(row["path"],file)
-                    result=command(["file","cp",str(file),peer+":"],120)
+                    target=matches[0]["TailscaleIPs"][0]
+                    result=command(["file","cp",str(file),target+":"],120)
                     if result.returncode:raise RuntimeError(result.stderr.strip()[:200] or "Taildrop delivery failed")
                 put_setting(db,key,h);sent+=1
             job(db,"transfer","ok",f"Taildrop checked, {sent} packets sent")

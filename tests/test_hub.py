@@ -73,6 +73,9 @@ class HubTests(unittest.TestCase):
         self.assertEqual(len(a["questions"]),60)
         self.assertFalse({q["id"] for q in a["questions"]}&{q["id"] for q in b["questions"]})
         data=Path(one["path"]).read_bytes()
+        with patch("jeehub.planner.build",side_effect=RuntimeError("simulated failure")):
+            with self.assertRaises(RuntimeError):planner.rebuild(date(2030,1,1))
+        self.assertTrue((store.HOME/"Daily/2030-01-01/Packet.pdf").exists())
         result=review.inspect_upload("2030-01-01",data)
         self.assertEqual(result["marked"],0)
         review.confirm("2030-01-01")

@@ -20,6 +20,7 @@ def main():
     p.add_argument("--host",default="127.0.0.1")
     p.add_argument("--remove",action="store_true")
     p.add_argument("--peer",help="Personal iPad Tailscale hostname")
+    p.add_argument("--only",choices=("collector","index","planner","review","dashboard","awake","transfer"))
     a=p.parse_args()
     AGENTS.mkdir(parents=True,exist_ok=True);LOGS.mkdir(parents=True,exist_ok=True)
     if a.peer:
@@ -28,6 +29,7 @@ def main():
         db=connect();put_setting(db,"taildrop_peer",a.peer);db.close()
     names=("collector","index","planner","review","dashboard","awake","transfer")
     for name in names:
+        if a.only and name!=a.only:continue
         label=PREFIX+name
         launchctl("bootout",DOMAIN+"/"+label,check=False)
         path=AGENTS/(label+".plist")
@@ -47,6 +49,8 @@ def main():
             cfg.update(KeepAlive=True,ThrottleInterval=15)
         else:
             cfg["StartInterval"]={"collector":900,"index":600,"planner":300,"review":300,"transfer":300}[name]
+            if name=="review":cfg["StartCalendarInterval"]={"Hour":23,"Minute":0}
+            if name=="planner":cfg["StartCalendarInterval"]=[{"Hour":20,"Minute":0},{"Hour":2,"Minute":0}]
         path.write_bytes(plistlib.dumps(cfg))
         result=launchctl("bootstrap",DOMAIN,str(path),check=False)
         if result.returncode:
