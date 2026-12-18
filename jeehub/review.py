@@ -1,5 +1,6 @@
 """Review uploaded annotations and produce evidence-based local reports."""
 import json
+import os
 import shutil
 from collections import Counter
 from datetime import date, timedelta
@@ -51,7 +52,13 @@ def confirm(day):
         if not row:raise ValueError("Upload a submission first")
         dest=HOME/"Done"/day/"Submission.pdf"
         dest.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copy2(row["path"],dest)
+        source=Path(row["path"])
+        if source.resolve()!=dest.resolve():
+            if dest.exists():
+                history=HOME/"Submission History"/day
+                history.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(dest,history/(now().strftime("%H%M%S%f")+".pdf"))
+            os.replace(source,dest)
         db.execute("UPDATE submissions SET path=?,state='done',updated=? WHERE day=?",
                    (str(dest),now().isoformat(),day))
         db.commit()
@@ -129,6 +136,7 @@ def tick(force=False):
                         report(db,yesterday-timedelta(days=6),yesterday,period)
             if not force and now().hour<23:return "Waiting until 23:00"
             if not force and not db.execute("SELECT 1 FROM packets WHERE day=?",(str(today),)).fetchone():
+                job(db,"review","waiting","Next scheduled review at 23:00 IST after a packet day")
                 return "No packet for today"
             report(db,today,today,"day-"+str(today))
             if today.weekday()==6:

@@ -78,6 +78,14 @@ class HubTests(unittest.TestCase):
         self.assertTrue((store.HOME/"Daily/2030-01-01/Packet.pdf").exists())
         result=review.inspect_upload("2030-01-01",data)
         self.assertEqual(result["marked"],0)
+        doc=pymupdf.open(stream=data,filetype="pdf")
+        for i,place in enumerate(a["layout"]):
+            page=doc[place["page"]];x=place["x"];y=place["y"];h=place["height"]
+            page.add_line_annot((x+15,y+h-35),(x+65,y+h-26)).update()
+            if i==0:
+                self.assertEqual(review.inspect_upload("2030-01-01",doc.tobytes())["state"],"working")
+        self.assertEqual(review.inspect_upload("2030-01-01",doc.tobytes())["state"],"done")
+        doc.close()
         review.confirm("2030-01-01")
         learning.save("2030-01-01",{a["questions"][0]["id"]:"wrong"})
         self.assertEqual(learning.due_chapter(self.db,date(2030,1,2),"Physics"),"Chapter")
