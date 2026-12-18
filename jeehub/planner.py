@@ -1,0 +1,239 @@
+"""Create an immutable daily packet from indexed local questions."""
+from __future__ import annotations
+import json
+import os
+import shutil
+import tempfile
+from datetime import date, timedelta
+from pathlib import Path
+import pymupdf
+from .store import HOME, atomic, connect, job, lock, now, sha, setting
+from .topics import SUBJECTS, topic_match
+
+DAILY=HOME/"Daily"
+
+def context(db, day):
+    events=[dict(r) for r in db.execute("""SELECT * FROM events WHERE day BETWEEN ? AND ?
+                 ORDER BY day,start""",(day.isoformat(),(day+timedelta(days=7)).isoformat()))]
+    tests=[e for e in events if e["kind"]=="test" and e["subject"] and e["topic"]]
+    homework={}
+    for row in db.execute("SELECT * FROM messages WHERE sent<? ORDER BY sent DESC LIMIT 1000",
+                          ((day+timedelta(days=1)).isoformat(),)):
+        import re
+        text=(row["text"] or "")+" "+(row["name"] or "")
+        if not re.search(r"\b(hw|homework|dpp|module|assignment)\b",text,re.I):continue
+        from .topics import subject_match
+        subject=subject_match(text)
+        chapter=topic_match(text,subject or "")
+        if subject and chapter and subject not in homework:
+            homework[subject]=chapter
+    return events,tests,homework
+
+def input_signature(db,day):
+    import hashlib
+    events,tests,homework=context(db,day)
+    from .homework import references
+    refs=references(db,day)
+    docs=[tuple(r) for r in db.execute("""SELECT hash,kind,subject,sent FROM documents
+       WHERE kind IN ('dpp','practice','module') AND subject IS NOT NULL
+       ORDER BY COALESCE(sent,'') DESC,hash LIMIT 40""")]
+    from .store import setting
+    payload=[events,homework,refs,docs,setting(db,"focus:"+str(day),"All subjects")]
+    return hashlib.sha256(json.dumps(payload,sort_keys=True,default=str).encode()).hexdigest()
+
+def recover(db):
+    if not DAILY.exists():return
+    for manifest in DAILY.glob("*/manifest.json"):
+        try:
+            m=json.loads(manifest.read_text())
+            pdf=manifest.parent/"Packet.pdf"
+            if not pdf.is_file() or sha(pdf)!=m["pdf_sha256"]:continue
+            db.execute("INSERT OR IGNORE INTO packets VALUES(?,?,?,?)",
+                       (m["day"],str(pdf),str(manifest),m["created"]))
+            for q in m["questions"]:
+                db.execute("INSERT OR IGNORE INTO assigned VALUES(?,?,?)",
+                           (q["id"],q.get("fingerprint",""),m["day"]))
+        except (OSError,ValueError,KeyError):continue
+    db.commit()
+
+def select(db, day, subject, tests, homework, needed=20):
+    exam=[topic_match(e["topic"],subject) or e["topic"] for e in tests if e["subject"]==subject]
+    # A test within two days takes the main chapter. Otherwise use current homework.
+    close=any(e["subject"]==subject and e["day"]<=str(day+timedelta(days=2)) for e in tests)
+    from .learning import due_chapter
+    chapter=(exam[0] if close and exam else homework.get(subject)) or due_chapter(db,day,subject) or (exam[0] if exam else None)
+    related={"Surface Tension":{"Fluids"},"Viscosity":{"Fluids"}}
+    if chapter:
+        from .indexer import hydrate_chapter
+        hydrate_chapter(db,chapter,subject,goal=needed+15,max_pages=180)
+        for related_chapter in related.get(chapter,set()):
+            hydrate_chapter(db,related_chapter,subject,goal=needed*2,max_pages=100)
+    rows=db.execute("""SELECT q.*,d.path,d.kind,d.title FROM questions q
+        JOIN documents d ON d.hash=q.doc LEFT JOIN assigned a ON a.question=q.id
+        WHERE d.subject=? AND d.state IN ('ready','indexing') AND a.question IS NULL
+        AND NOT EXISTS (SELECT 1 FROM assigned f WHERE f.fingerprint=q.fingerprint AND q.fingerprint<>'')
+        ORDER BY d.sent DESC,q.page,q.number""",(subject,)).fetchall()
+    picked=[]; ids=set(); fps=set()
+    def add(r,reason):
+        if r["id"] in ids or (r["fingerprint"] and r["fingerprint"] in fps):return False
+        if not Path(r["path"]).is_file():return False
+        from .indexer import verify_question
+        verified=verify_question(db,r)
+        if not verified:return False
+        fp=verified["fingerprint"]
+        if fp and (fp in fps or db.execute("SELECT 1 FROM assigned WHERE fingerprint=?",(fp,)).fetchone()):return False
+        ids.add(r["id"])
+        if fp:fps.add(fp)
+        picked.append({**verified,"reason":reason})
+        return True
+    exact=[r for r in rows if chapter and (r["chapter"] or "").casefold()==chapter.casefold()]
+    # Use available matching or closely related DPPs before filling from modules.
+    for r in rows:
+        if len(picked)>=needed//2:break
+        if r["kind"] in ("dpp","practice") and r["chapter"] in related.get(chapter,set()):
+            add(r,"Related chapter practice")
+    from .homework import references, matches
+    hw=references(db,day).get(subject)
+    if hw and hw["chapter"]==chapter and hw["refs"]:
+        for r in exact:
+            if len(picked)>=needed//2:break
+            if matches(r,hw):add(r,"Referenced homework")
+    # Prefer DPP and other practice material from the same chapter.
+    for r in exact:
+        if len(picked)>=needed//2:break
+        if r["kind"] in ("dpp","practice"):add(r,"Chapter practice")
+    for r in exact:
+        if len(picked)>=needed:break
+        if r["kind"]=="module":add(r,"Upcoming test chapter" if close else "Current homework chapter")
+    # Related practice is labeled explicitly and never presented as the exact homework.
+    for r in rows:
+        if len(picked)>=needed:break
+        if r["chapter"] in related.get(chapter,set()):
+            add(r,"Related chapter practice")
+    if chapter and len(picked)<needed:
+        return picked  # Avoid silently publishing unrelated chapters.
+    if not chapter:
+        for r in rows:
+            if len(picked)>=needed:break
+            if r["kind"]=="module":add(r,"General revision")
+    return picked
+
+def build(day=None):
+    day=day or now().date()
+    with lock("publish"):
+        db=connect()
+        try:
+            recover(db)
+            existing=db.execute("SELECT path FROM packets WHERE day=?",(day.isoformat(),)).fetchone()
+            if existing and Path(existing[0]).is_file():return {"state":"existing","path":existing[0]}
+            events,tests,homework=context(db,day)
+            signature=input_signature(db,day)
+            questions=[]
+            focus=setting(db,"focus:"+day.isoformat(),"All subjects")
+            subjects=SUBJECTS if focus=="All subjects" else (focus,)
+            for i,subject in enumerate(subjects):
+                urgent=any(e["subject"]==subject for e in tests)
+                target=(23 if i<2 else 22) if len(subjects)==3 and urgent else (24 if len(subjects)==1 else 20)
+                chosen=select(db,day,subject,tests,homework,needed=target)
+                if len(chosen)<20:
+                    raise RuntimeError(f"{subject} has only {len(chosen)} unused indexed questions")
+                questions.extend({**q,"subject":subject} for q in chosen)
+            # Verify source hashes once per packet before rendering.
+            docs={q["doc"]:q["path"] for q in questions}
+            for h,path in docs.items():
+                if sha(path)!=h:raise RuntimeError("Source changed during planning: "+Path(path).name)
+            from .render import render
+            DAILY.mkdir(parents=True,exist_ok=True)
+            dest=DAILY/day.isoformat()
+            if dest.exists():raise RuntimeError("A packet folder already exists and needs inspection")
+            with tempfile.TemporaryDirectory(dir=DAILY) as tmp:
+                stage=Path(tmp)/"packet";stage.mkdir()
+                render(stage/"Packet.pdf",day,questions,events)
+                m={"day":day.isoformat(),"created":now().isoformat(),"focus":focus,"input_signature":signature,
+                   "pdf_sha256":sha(stage/"Packet.pdf"),"questions":questions,
+                   "warnings":[f'{s} has fewer than 8 matching practice questions'
+                     for s in subjects if sum(q["subject"]==s and q["kind"] in ("dpp","practice") for q in questions)<8]}
+                atomic(stage/"manifest.json",json.dumps(m,ensure_ascii=False,indent=2).encode())
+                os.rename(stage,dest)
+            recover(db)
+            from .keys import make
+            try:make(day,questions)
+            except Exception as exc:job(db,"answer references","attention",str(exc)[:200])
+            job(db,"planner","ok","Published "+day.isoformat())
+            return {"state":"created","path":str(dest/"Packet.pdf"),"warnings":m["warnings"]}
+        finally:db.close()
+
+def repair_rebuild():
+    journal=HOME/"rebuild-journal.json"
+    if not journal.exists():return
+    with lock("rebuild"):
+        data=json.loads(journal.read_text())
+        folder=DAILY/data["day"];archive=Path(data["archive"])
+        if not folder.exists() and archive.exists():
+            DAILY.mkdir(parents=True,exist_ok=True)
+            os.rename(archive,folder)
+        db=connect()
+        try:recover(db)
+        finally:db.close()
+        journal.unlink(missing_ok=True)
+
+def tick():
+    repair_rebuild()
+    db=connect()
+    try:
+        clock=now();today=clock.date()
+        start=setting(db,"start_day",str(today))
+        days=[today] if str(today)>=start else []
+        if clock.hour>=20 and str(today+timedelta(days=1))>=start:
+            days.append(today+timedelta(days=1))
+        results=[]
+        for day in days:
+            try:
+                # Before the study window, refresh an unsubmitted packet when
+                # its source notices or focus have changed.
+                row=db.execute("SELECT manifest FROM packets WHERE day=?",(str(day),)).fetchone()
+                early=(day>today or clock.hour<2)
+                if row and early:
+                    m=json.loads(Path(row[0]).read_text())
+                    changed=m.get("input_signature")!=input_signature(db,day)
+                    submitted=db.execute("SELECT 1 FROM submissions WHERE day=?",(str(day),)).fetchone()
+                    if changed and not submitted:
+                        results.append(rebuild(day));continue
+                results.append(build(day))
+            except Exception as exc:
+                job(db,"planner","attention",f"{day}: {exc}")
+                results.append({"state":"pending","day":str(day),"reason":str(exc)})
+        return results
+    finally:db.close()
+
+def rebuild(day):
+    """Replace an unsubmitted packet, retaining the previous version for recovery."""
+    day=str(day)
+    with lock("rebuild"):
+        db=connect()
+        try:
+            if db.execute("SELECT 1 FROM submissions WHERE day=?",(day,)).fetchone():
+                raise ValueError("A submission exists for this day")
+            row=db.execute("SELECT * FROM packets WHERE day=?",(day,)).fetchone()
+            if not row:return build(date.fromisoformat(day))
+            folder=DAILY/day
+            manifest=json.loads((folder/"manifest.json").read_text())
+            archived=HOME/"Superseded"/(day+"-"+now().strftime("%Y%m%d-%H%M%S-%f"))
+            archived.parent.mkdir(parents=True,exist_ok=True)
+            journal=HOME/"rebuild-journal.json"
+            atomic(journal,json.dumps({"day":day,"archive":str(archived)}).encode())
+            os.rename(folder,archived)
+            for q in manifest["questions"]:
+                db.execute("DELETE FROM assigned WHERE question=? AND day=?",(q["id"],day))
+            db.execute("DELETE FROM packets WHERE day=?",(day,));db.commit()
+            try:
+                result=build(date.fromisoformat(day))
+                journal.unlink(missing_ok=True)
+                return result
+            except BaseException:
+                if folder.exists():shutil.rmtree(folder)
+                os.rename(archived,folder)
+                recover(db)
+                journal.unlink(missing_ok=True)
+                raise
+        finally:db.close()

@@ -1,0 +1,116 @@
+"""Review uploaded annotations and produce evidence-based local reports."""
+import json
+import shutil
+from collections import Counter
+from datetime import date, timedelta
+from pathlib import Path
+import pymupdf
+from .store import HOME, atomic, connect, job, lock, now
+from .planner import DAILY
+
+def inspect_upload(day, data):
+    day=date.fromisoformat(day).isoformat()
+    base=DAILY/day
+    manifest=json.loads((base/"manifest.json").read_text())
+    with pymupdf.open(stream=data,filetype="pdf") as edited, pymupdf.open(base/"Packet.pdf") as original:
+        if len(edited)!=len(original):raise ValueError("Page count differs from the original packet")
+        changed=[]
+        for i in range(len(original)):
+            a,b=original[i],edited[i]
+            if abs(a.rect.width-b.rect.width)>2 or abs(a.rect.height-b.rect.height)>2:
+                raise ValueError("Page size differs from the original packet")
+            # Compare the visible work area of each question, including PDF annotations.
+            if i==0:continue
+            for slot in range(4):
+                qi=(i-1)*4+slot
+                if qi>=len(manifest["questions"]):break
+                x=18+(slot%2)*281; y=28+(slot//2)*399
+                rect=pymupdf.Rect(x+6,y+35,x+264,y+378)
+                pa=a.get_pixmap(clip=rect,alpha=False,annots=True)
+                pb=b.get_pixmap(clip=rect,alpha=False,annots=True)
+                if len(pa.samples)!=len(pb.samples):raise ValueError("Inconsistent page rendering")
+                diff=sum(abs(x-y)>45 for x,y in zip(pa.samples,pb.samples))
+                if diff>120:changed.append(manifest["questions"][qi]["id"])
+    state="done" if len(changed)==len(manifest["questions"]) and changed else "working"
+    folder=HOME/("Done" if state=="done" else "Working")/day
+    folder.mkdir(parents=True,exist_ok=True)
+    atomic(folder/"Submission.pdf",data)
+    db=connect()
+    try:
+        db.execute("INSERT OR REPLACE INTO submissions VALUES(?,?,?,?,?)",
+                   (day,str(folder/"Submission.pdf"),state,json.dumps(changed),now().isoformat()))
+        db.commit()
+    finally:db.close()
+    return {"state":state,"marked":len(changed),"total":len(manifest["questions"])}
+
+def confirm(day):
+    day=date.fromisoformat(day).isoformat()
+    db=connect()
+    try:
+        row=db.execute("SELECT * FROM submissions WHERE day=?",(day,)).fetchone()
+        if not row:raise ValueError("Upload a submission first")
+        dest=HOME/"Done"/day/"Submission.pdf"
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(row["path"],dest)
+        db.execute("UPDATE submissions SET path=?,state='done',updated=? WHERE day=?",
+                   (str(dest),now().isoformat(),day))
+        db.commit()
+    finally:db.close()
+
+def report(db,start,end,period):
+    packets=db.execute("SELECT day,manifest FROM packets WHERE day BETWEEN ? AND ? ORDER BY day",
+                       (str(start),str(end))).fetchall()
+    subs={r["day"]:r for r in db.execute("SELECT * FROM submissions WHERE day BETWEEN ? AND ?",
+                                        (str(start),str(end)))}
+    counts=Counter(); marked=Counter(); lines=[]
+    for p in packets:
+        m=json.loads(Path(p["manifest"]).read_text())
+        s=subs.get(p["day"]); ids=set(json.loads(s["attempts"])) if s else set()
+        for q in m["questions"]:
+            counts[q["subject"]]+=1
+            if q["id"] in ids:marked[q["subject"]]+=1
+        lines.append(f'{p["day"]}  |  {s["state"] if s else "No submission"}  |  {len(ids)}/{len(m["questions"])} marked')
+    out=pymupdf.open()
+    page=out.new_page(width=595,height=842)
+    def write(y,t,size=11,color=(.13,.19,.23)):
+        page.insert_text((42,y),t.encode("latin-1","replace").decode("latin-1"),fontsize=size,color=color)
+    page.draw_rect(pymupdf.Rect(0,0,595,105),fill=(.07,.13,.20),color=(.07,.13,.20))
+    write(40,"JEE STUDY HUB  /  REVIEW",11,(.65,.90,.84))
+    write(76,"Weekly report" if period.startswith("week") else "Daily report",22,(1,1,1))
+    write(140,f"{start} to {end}",13)
+    y=180
+    for subject in ("Physics","Chemistry","Mathematics"):
+        write(y,f"{subject}  |  {marked[subject]} of {counts[subject]} questions show work",11)
+        y+=25
+    y+=20
+    for line in lines[:20]:
+        write(y,line);y+=19
+    write(min(780,y+35),"Marks indicate visible edits. Accuracy requires checking your solutions.",9)
+    path=HOME/"Reports"/(period+".pdf")
+    atomic(path,out.tobytes(garbage=3,deflate=True));out.close()
+    db.execute("INSERT OR REPLACE INTO reports VALUES(?,?,?)",(period,str(path),now().isoformat()))
+    db.commit()
+    return str(path)
+
+def tick(force=False):
+    with lock("review"):
+        db=connect()
+        try:
+            today=now().date()
+            yesterday=today-timedelta(days=1)
+            if db.execute("SELECT 1 FROM packets WHERE day=?",(str(yesterday),)).fetchone():
+                if not db.execute("SELECT 1 FROM reports WHERE period=?",("day-"+str(yesterday),)).fetchone():
+                    report(db,yesterday,yesterday,"day-"+str(yesterday))
+                if yesterday.weekday()==6:
+                    period="week-"+str(yesterday)
+                    if not db.execute("SELECT 1 FROM reports WHERE period=?",(period,)).fetchone():
+                        report(db,yesterday-timedelta(days=6),yesterday,period)
+            if not force and now().hour<23:return "Waiting until 23:00"
+            report(db,today,today,"day-"+str(today))
+            if today.weekday()==6:
+                report(db,today-timedelta(days=6),today,"week-"+str(today))
+            from .backup import snapshot
+            snapshot()
+            job(db,"review","ok","Report updated for "+str(today))
+            return "Report updated"
+        finally:db.close()
