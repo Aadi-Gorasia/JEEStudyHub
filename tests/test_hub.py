@@ -84,7 +84,9 @@ class HubTests(unittest.TestCase):
             page.add_line_annot((x+15,y+h-35),(x+65,y+h-26)).update()
             if i==0:
                 self.assertEqual(review.inspect_upload("2030-01-01",doc.tobytes())["state"],"working")
-        self.assertEqual(review.inspect_upload("2030-01-01",doc.tobytes())["state"],"done")
+        self.assertEqual(review.inspect_upload("2030-01-01",doc.tobytes())["state"],"working")
+        learning.save("2030-01-01",{q["id"]:"right" for q in a["questions"]})
+        self.assertTrue((store.HOME/"Done/2030-01-01/Submission.pdf").exists())
         doc.close()
         review.confirm("2030-01-01")
         learning.save("2030-01-01",{a["questions"][0]["id"]:"wrong"})

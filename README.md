@@ -59,6 +59,10 @@ Each newly rendered packet has a Quality.json audit. The bounded math renderer s
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
+## Simulate a week
+
+Run `.venv/bin/python scripts/simulate_week.py` to create an isolated synthetic week under `~/Study/JEE Prep/StudyHub Simulations`. It exercises the real planner, PDF renderer, upload checker, self-marking, folder routing, daily reports and weekly report. It uses known fixture source pages in place of discovery and OCR, and does not contact Telegram or alter live packets. Results and PDFs are saved in the new simulation folder.
+
 ## Operations
 
 ```sh
@@ -79,7 +83,7 @@ Book chapter mapping uses PDF bookmarks and visible headings. Some volumes may r
 
 OCR can misread mathematical symbols, diagrams or headings. Question crops and chapter matching are best-effort and can require inspection. An official answer key is not synthesized. The separate answer PDF includes original printed key pages when the source exercise and question number can be located. Other entries remain explicitly unverified. Source references are retained in the manifest and answer-key PDFs are excluded from student packets. A missing or ambiguous DPP is reported as a warning. Imported timetable and test dates depend on explicit evidence. A notice without a precise syllabus cannot support chapter-specific planning.
 
-A PDF edit is evidence of work, not proof of correctness. Reports and spaced revision use self-marked results when available. Taildrop delivery depends on the device being online and Tailscale accepting transfers. A received packet may still need to be opened on the iPad. The dashboard provides a second delivery route.
+A PDF edit is evidence of changes, not proof of correctness. Automatic routing to Done requires visible edits and a right or wrong self-mark for every question. Otherwise the submission stays in Working. The dashboard also offers explicit completion confirmation. Reports and spaced revision use self-marked results when available. Taildrop delivery depends on the device being online and Tailscale accepting transfers. A received packet may still need to be opened on the iPad. The dashboard provides a second delivery route.
 
 The dashboard is intended for a trusted private Tailscale network. The private HTTPS address supports the offline service worker. Plain HTTP does not. It has same-origin checks for changes and no public authentication layer. Do not port-forward it. The repository contains code only and excludes credentials, databases and student documents.
 

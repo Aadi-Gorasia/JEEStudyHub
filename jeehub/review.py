@@ -56,12 +56,15 @@ def inspect_upload(day, data):
             if len(pa.samples)!=len(pb.samples):raise ValueError("Inconsistent page rendering")
             diff=sum(abs(x-y)>45 for x,y in zip(pa.samples,pb.samples))
             if diff>120:changed.append(manifest["questions"][qi]["id"])
-    state="done" if len(changed)==len(manifest["questions"]) and changed else "working"
-    folder=HOME/("Done" if state=="done" else "Working")/day
-    folder.mkdir(parents=True,exist_ok=True)
-    dest=folder/"Submission.pdf"
     db=connect()
     try:
+        scored={r[0] for r in db.execute(
+            "SELECT question FROM performance WHERE day=? AND result IN ('right','wrong')",(day,))}
+        ids={q["id"] for q in manifest["questions"]}
+        state="done" if ids and ids.issubset(set(changed)&scored) else "working"
+        folder=HOME/("Done" if state=="done" else "Working")/day
+        folder.mkdir(parents=True,exist_ok=True)
+        dest=folder/"Submission.pdf"
         previous=db.execute("SELECT path FROM submissions WHERE day=?",(day,)).fetchone()
         old=Path(previous[0]) if previous else None
         if old and old.is_file():
@@ -76,6 +79,22 @@ def inspect_upload(day, data):
             old.unlink()
     finally:db.close()
     return {"state":state,"marked":len(changed),"total":len(manifest["questions"])}
+
+def reconcile(day):
+    """Promote only when every question has both visible work and a score."""
+    day=date.fromisoformat(day).isoformat()
+    db=connect()
+    try:
+        row=db.execute("SELECT state,attempts FROM submissions WHERE day=?",(day,)).fetchone()
+        packet=db.execute("SELECT manifest FROM packets WHERE day=?",(day,)).fetchone()
+        if not row or row["state"]!="working" or not packet:return False
+        ids={q["id"] for q in json.loads(Path(packet["manifest"]).read_text())["questions"]}
+        scored={r[0] for r in db.execute(
+            "SELECT question FROM performance WHERE day=? AND result IN ('right','wrong')",(day,))}
+        if not ids or not ids.issubset(set(json.loads(row["attempts"])) & scored):return False
+    finally:db.close()
+    confirm(day)
+    return True
 
 def confirm(day):
     day=date.fromisoformat(day).isoformat()
@@ -128,7 +147,7 @@ def report(db,start,end,period):
             y=75
         write(y,t,size);y+=20
     for subject in ("Physics","Chemistry","Mathematics"):
-        add_line(f"{subject}  |  {marked[subject]} of {counts[subject]} questions show work")
+        add_line(f"{subject}  |  {marked[subject]} of {counts[subject]} questions show edits")
     y+=15
     add_line("SELF-MARKED PERFORMANCE",10)
     results=db.execute("""SELECT subject,chapter,result,count(*) n FROM performance
@@ -148,7 +167,7 @@ def report(db,start,end,period):
     add_line("PACKET ACTIVITY",10)
     for line in lines:add_line(line,10)
     y+=12
-    add_line("Visible edits indicate work. Accuracy uses self-marked results.",9)
+    add_line("Visible edits indicate changes only. Accuracy uses self-marked results.",9)
     path=HOME/"Reports"/(period+".pdf")
     atomic(path,out.tobytes(garbage=3,deflate=True));out.close()
     db.execute("INSERT OR REPLACE INTO reports VALUES(?,?,?)",(period,str(path),now().isoformat()))

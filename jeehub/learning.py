@@ -24,6 +24,8 @@ def save(day,results):
                        (q["id"],str(day),q["subject"],q.get("chapter"),value,due,now().isoformat()))
         db.commit()
     finally:db.close()
+    from .review import reconcile
+    reconcile(str(day))
 
 def due_chapter(db,day,subject):
     r=db.execute("""SELECT chapter,count(*) n,sum(result='wrong') wrong FROM performance
