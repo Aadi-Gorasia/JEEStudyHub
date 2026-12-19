@@ -59,7 +59,7 @@ def recover(db):
         except (OSError,ValueError,KeyError):continue
     db.commit()
 
-def select(db, day, subject, tests, homework, needed=20, override=None):
+def select(db, day, subject, tests, homework, needed=20, override=None, allow_books=True):
     exam=[topic_match(e["topic"],subject) or e["topic"] for e in tests if e["subject"]==subject]
     # A test within two days takes the main chapter. Otherwise use current homework.
     close=any(e["subject"]==subject and e["day"]<=str(day+timedelta(days=2)) for e in tests)
@@ -72,12 +72,14 @@ def select(db, day, subject, tests, homework, needed=20, override=None):
         from .library import index_target
         from .indexer import hydrate_chapter
         index_target(db,chapter,subject,max_pages=24)
+        from .volumes import index_primary_volumes
+        index_primary_volumes(db,chapter,subject,budget=24)
         hydrate_chapter(db,chapter,subject,goal=needed+15,max_pages=180)
         for related_chapter in related.get(chapter,set()):
             hydrate_chapter(db,related_chapter,subject,goal=needed*2,max_pages=100)
-    rows=db.execute("""SELECT q.*,d.path,d.kind,d.title FROM questions q
+    rows=db.execute("""SELECT q.*,d.path,d.kind,d.title,d.subject FROM questions q
         JOIN documents d ON d.hash=q.doc LEFT JOIN assigned a ON a.question=q.id
-        WHERE d.subject=? AND d.state IN ('ready','indexing') AND a.question IS NULL
+        WHERE d.subject=? AND d.state IN ('ready','indexing','catalogued') AND a.question IS NULL
         AND NOT EXISTS (SELECT 1 FROM assigned f WHERE f.fingerprint=q.fingerprint AND q.fingerprint<>'')
         ORDER BY d.sent DESC,q.page,q.number""",(subject,)).fetchall()
     from .history import issued_texts, repeated, words
@@ -86,7 +88,9 @@ def select(db, day, subject, tests, homework, needed=20, override=None):
     def add(r,reason):
         if r["id"] in ids or (r["fingerprint"] and r["fingerprint"] in fps):return False
         if not Path(r["path"]).is_file():return False
-        from .indexer import verify_question
+        from .indexer import verify_question, visible_chapter
+        header=visible_chapter(db,r) if r["kind"]=="module" else None
+        if header and chapter and header!=chapter and header not in related.get(chapter,set()):return False
         verified=verify_question(db,r)
         if not verified:return False
         from .topics import question_topic
@@ -133,6 +137,26 @@ def select(db, day, subject, tests, homework, needed=20, override=None):
         if len(picked)>=needed:break
         if r["chapter"] in related.get(chapter,set()):
             add(r,"Related chapter practice")
+    if chapter and len(picked)<needed and allow_books:
+        from .volumes import audit_primary, ready_for_books, index_books, has_books
+        # Auditing may discover primary questions missed by the initial OCR pass.
+        if has_books(db,subject) and audit_primary(db,chapter,subject):
+            refreshed=select(db,day,subject,tests,homework,needed,override=chapter,allow_books=False)
+            if len(refreshed)>=needed:return refreshed
+            picked=refreshed
+            ids={q["id"] for q in picked};fps={q["fingerprint"] for q in picked if q["fingerprint"]}
+            previous=issued_texts(db,subject)+[words(q["text"]) for q in picked]
+            if not any(q["kind"] in ("module","dpp") for q in picked) and ready_for_books(db,chapter,subject):
+                index_books(db,chapter,subject,budget=48)
+                books=db.execute("""SELECT q.*,d.path,d.kind,d.title,d.subject FROM questions q
+                  JOIN documents d ON d.hash=q.doc LEFT JOIN assigned a ON a.question=q.id
+                  JOIN volume_checked vc ON vc.doc=q.doc AND vc.page=q.page AND vc.chapter=q.chapter
+                  JOIN volume_roles vr ON vr.doc=q.doc AND vr.page=q.page AND vr.role='questions'
+                  WHERE d.subject=? AND d.kind='book' AND q.chapter=? AND a.question IS NULL
+                  ORDER BY d.title,q.page,q.number""",(subject,chapter)).fetchall()
+                for r in books:
+                    if len(picked)>=needed:break
+                    add(r,"Supplementary book after primary completion")
     if chapter and len(picked)<needed:
         return picked  # Avoid silently publishing unrelated chapters.
     if not chapter:
@@ -185,6 +209,8 @@ def build(day=None):
             docs={q["doc"]:q["path"] for q in questions}
             for h,path in docs.items():
                 if sha(path)!=h:raise RuntimeError("Source changed during planning: "+Path(path).name)
+            from .sources import annotate, write as write_sources
+            questions=annotate(questions)
             from .render import render, layout
             DAILY.mkdir(parents=True,exist_ok=True)
             dest=DAILY/day.isoformat()
@@ -199,6 +225,8 @@ def build(day=None):
                 atomic(stage/"manifest.json",json.dumps(m,ensure_ascii=False,indent=2).encode())
                 os.rename(stage,dest)
             recover(db)
+            try:write_sources(day,questions)
+            except Exception as exc:job(db,"sources","attention",f"{type(exc).__name__}: {exc}"[:200])
             from .keys import make
             try:make(day,questions)
             except Exception as exc:job(db,"answer references","attention",str(exc)[:200])
@@ -279,4 +307,33 @@ def rebuild(day):
                 recover(db)
                 journal.unlink(missing_ok=True)
                 raise
+        finally:db.close()
+
+def refresh_layout(day):
+    """Re-render an unsubmitted packet without changing its questions."""
+    day=date.fromisoformat(str(day)).isoformat()
+    from .sources import annotate,write as write_sources
+    from .render import render,layout
+    with lock("publish"):
+        db=connect()
+        try:
+            if db.execute("SELECT 1 FROM submissions WHERE day=?",(day,)).fetchone():
+                raise ValueError("A submission already exists")
+            folder=DAILY/day
+            manifest=json.loads((folder/"manifest.json").read_text())
+            questions=annotate(manifest["questions"])
+            events,_,_=context(db,date.fromisoformat(day))
+            archive=HOME/"Superseded"/("repack-"+day+"-"+now().strftime("%Y%m%d-%H%M%S-%f"))
+            archive.parent.mkdir(parents=True,exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=DAILY) as tmp:
+                stage=Path(tmp)/"packet";stage.mkdir()
+                render(stage/"Packet.pdf",date.fromisoformat(day),questions,events)
+                manifest.update(questions=questions,layout=layout(questions),pdf_sha256=sha(stage/"Packet.pdf"))
+                atomic(stage/"manifest.json",json.dumps(manifest,ensure_ascii=False,indent=2).encode())
+                os.rename(folder,archive)
+                try:os.rename(stage,folder)
+                except BaseException:
+                    os.rename(archive,folder);raise
+            write_sources(day,questions)
+            return str(folder/"Packet.pdf")
         finally:db.close()

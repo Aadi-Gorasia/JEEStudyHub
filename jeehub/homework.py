@@ -74,3 +74,19 @@ def matches(q,hw):
             if section!=r["section"]:continue
         if r["complete"] or any(a<=q["number"]<=b for a,b in r["ranges"]):return True
     return False
+
+def summaries(homework):
+    result=[]
+    for subject,h in homework.items():
+        items=[]
+        for ref in h["refs"]:
+            label=ref.get("source") or ref.get("kind") or "Source"
+            if ref.get("section"):
+                m=re.fullmatch(r"(intext|exercise)(\d+)",ref["section"])
+                label+=(" · In-text " if m and m[1]=="intext" else " · Exercise ")+(m[2] if m else ref["section"])
+            ranges=", ".join(str(a) if a==b else f"{a}–{b}" for a,b in ref["ranges"])
+            items.append(label.title()+" "+("all" if ref["complete"] else ranges or "details unconfirmed"))
+        result.append({"subject":subject,"chapter":h["chapter"] or "Chapter unconfirmed",
+          "items":list(dict.fromkeys(items)) or ["Assignment details need review"],
+          "sent":h["sent"][:10]})
+    return result

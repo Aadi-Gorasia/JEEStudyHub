@@ -50,6 +50,12 @@ ALIASES = {
 "States of Matter":["gaseous state","gases"],
 "P Block":["nitrogen oxygen family","nitrogen and oxygen family"],
 "Quadratic Equations":["quadratic equation"],
+"Electrochemistry":["electrochem"],
+"Electrostatics":["electrostats"],
+"Complex Numbers":["complex"],
+"Kinetic Theory":["ktg"],
+"Statistics":["stats"],
+"Three Dimensional Geometry":["3d geometry","3d"],
 
 "Nitrogen Family":["nitrogen family","group 15 elements","pnictogens"],
 }

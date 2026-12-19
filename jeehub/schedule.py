@@ -6,19 +6,41 @@ import uuid
 from .store import connect, now, put_setting
 
 def blocks(questions):
-    minute=180
-    result=[]
+    """Allocate a fair share of the morning to each subject without using blocked time."""
+    from .sources import estimate
+    subjects=[]
     for subject in ("Physics","Chemistry","Mathematics"):
-        count=sum(q["subject"]==subject for q in questions)
-        if not count:continue
-        if result:minute+=5
-        duration=count*2.5
-        end=minute+duration
-        a,b=round(minute),round(end)
-        result.append({"subject":subject,"count":count,"start":f"{a//60:02d}:{a%60:02d}",
-                       "end":f"{b//60:02d}:{b%60:02d}","minutes":duration})
-        minute=end
-    return {"blocks":result,"fits":minute<=360,"estimate_end":f"{round(minute)//60:02d}:{round(minute)%60:02d}"}
+        times=[q.get("minutes",estimate(q)["minutes"]) for q in questions if q["subject"]==subject]
+        if times:subjects.append((subject,times))
+    if not subjects:return {"blocks":[],"fits":True,"overflow_minutes":0,"total_minutes":0,"unscheduled":[]}
+    breaks=5*(len(subjects)-1);budget=180-breaks
+    # Start with equal time shares, then use any remaining time for the next question.
+    counts=[0]*len(subjects);used=[0.0]*len(subjects)
+    for i,(_,times) in enumerate(subjects):
+        while counts[i]<len(times) and used[i]+times[counts[i]]<=budget/len(subjects):
+            used[i]+=times[counts[i]];counts[i]+=1
+    remaining=budget-sum(used)
+    while True:
+        eligible=[i for i,(_,ts) in enumerate(subjects)
+                  if counts[i]<len(ts) and ts[counts[i]]<=remaining]
+        if not eligible:break
+        i=min(eligible,key=lambda n:used[n])
+        duration=subjects[i][1][counts[i]]
+        used[i]+=duration;counts[i]+=1;remaining-=duration
+    minute=180;result=[];unscheduled=[]
+    for i,(subject,times) in enumerate(subjects):
+        if i:minute+=5
+        if used[i]:
+            a,b=round(minute),round(minute+used[i])
+            result.append({"subject":subject,"count":counts[i],"start":f"{a//60:02d}:{a%60:02d}",
+                           "end":f"{b//60:02d}:{b%60:02d}","minutes":used[i]})
+            minute+=used[i]
+        if counts[i]<len(times):
+            unscheduled.append({"subject":subject,"count":len(times)-counts[i],
+                                "minutes":sum(times[counts[i]:])})
+    return {"blocks":result,"fits":not unscheduled,"total_minutes":sum(sum(ts) for _,ts in subjects),
+            "estimate_end":f"{round(minute)//60:02d}:{round(minute)%60:02d}",
+            "overflow_minutes":round(sum(x["minutes"] for x in unscheduled)),"unscheduled":unscheduled}
 
 def update(data):
     day=date.fromisoformat(data["day"]).isoformat()

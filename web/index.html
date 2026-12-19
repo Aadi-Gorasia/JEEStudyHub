@@ -1,29 +1,37 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Study Hub</title><link rel="stylesheet" href="/style.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#173c38"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><title>Study Hub</title></head>
 <body>
-<header><div class="brand"><span class="mark">S</span><span>Study Hub</span></div><span id="live" class="live">Connecting</span></header>
+<header><div class="brand"><span class="brandmark">S</span><strong>Study Hub</strong><span class="edition">JEE DESK</span></div>
+<div class="headright"><span id="live" class="status">Connecting</span><button id="saveOffline" class="quiet">Save offline</button><button id="openTools" class="quiet">Tools <span>↗</span></button></div></header>
 <main>
-<div class="intro"><div><p class="eyebrow">YOUR STUDY DESK</p><h1>Study overview</h1><p id="date" class="muted">Loading your local workspace</p></div><button id="refresh" class="secondary">Refresh status</button></div>
+<div class="heading"><div><p class="eyebrow">STUDY CONTROL</p><h1>Today’s desk</h1></div><div id="date" class="date"></div></div>
+<section class="calendar panel"><div class="panelhead"><div><p class="eyebrow">TIMETABLE</p><h2>Classes ahead</h2></div><div class="navarrows"><button id="prevDays" aria-label="Earlier dates">‹</button><button id="nextDays" aria-label="Later dates">›</button></div></div><div id="week" class="week"></div></section>
+<div class="deskgrid">
+<section class="panel packet"><div class="panelhead"><div><p class="eyebrow">DAILY PACKET</p><h2 id="packetTitle">Checking</h2></div><span id="packetBadge" class="badge"></span></div>
+<p id="packetMeta" class="muted"></p><div id="breakdown" class="chips"></div>
+<div class="packetlinks"><a id="openPacket" class="primary" hidden>Open packet ↗</a><a id="openAnswers" class="quiet" hidden>Answers</a><a id="openSources" class="quiet" hidden>Sources</a></div>
+<div id="schedule" class="compact"></div></section>
+<section class="panel"><div class="panelhead"><div><p class="eyebrow">TEACHER WORK</p><h2>Homework brief</h2></div><button class="iconbtn" data-tool="homework" aria-label="Homework details">↗</button></div><div id="homework" class="scrollbody"></div><p id="backlog" class="footnote"></p></section>
+<section class="panel"><div class="panelhead"><div><p class="eyebrow">CLASS NOTES</p><h2>Recent summaries</h2></div><button class="iconbtn" data-tool="notes" aria-label="Class notes">↗</button></div><div id="noteSummaries" class="scrollbody"></div></section>
+<section class="panel"><div class="panelhead"><div><p class="eyebrow">WORKFLOW</p><h2>System health</h2></div><button class="iconbtn" data-tool="system" aria-label="System controls">↗</button></div><div id="jobs" class="health"></div><div class="panelactions"><button data-action="check" class="quiet">Run check</button><button data-tool="review" class="quiet">Review</button></div></section>
+</div>
 <div id="notice" role="status" hidden></div>
-<section class="lead"><div><p class="eyebrow">DAILY PACKET</p><h2 id="packetTitle">Checking packets</h2><p id="packetMeta" class="muted"></p><div id="breakdown" class="chips"></div></div>
-<div class="actions"><a id="openPacket" class="primary" hidden>Open packet PDF ↗</a><a id="openAnswers" class="secondary" hidden>Answer references</a><button data-action="packet" class="secondary">Run planner</button></div></section>
-<div class="grid">
-<section class="panel wide"><div class="sectionhead"><div><p class="eyebrow">STUDY WINDOW</p><h2>Packet schedule</h2></div></div><div id="schedule" class="list"></div></section>
-<section class="panel wide"><div class="sectionhead"><div><p class="eyebrow">CALENDAR</p><h2>This week</h2></div><span id="weekRange" class="muted"></span></div><div id="week" class="week"></div><div class="actions"><button id="addEvent" class="secondary">Add timetable entry</button></div></section>
-<section class="panel"><p class="eyebrow">HOMEWORK</p><h2>Current homework</h2><div id="homework" class="list"></div><p id="backlog" class="muted"></p></section>
-<section class="panel"><p class="eyebrow">EXAM PREPARATION</p><h2>Upcoming tests</h2><div id="tests" class="list"></div></section>
-<section class="panel"><p class="eyebrow">PLANNING</p><h2>Tomorrow’s focus</h2><p class="muted">Save a subject, then rebuild tomorrow’s packet to apply it. The previous version is kept.</p>
-<form id="focusForm"><select id="focus"><option>All subjects</option><option>Physics</option><option>Chemistry</option><option>Mathematics</option></select><button class="secondary">Save focus</button></form><div class="actions"><button data-action="rebuild" class="secondary">Rebuild tomorrow</button></div></section>
-<section class="panel wide"><p class="eyebrow">LOCAL ASSISTANT</p><h2>Ask about your work</h2><p class="muted">Ask about tests, packets or your schedule. Answers use Ollama on your Mac.</p>
-<form id="askForm"><input id="question" placeholder="What should I revise for my next test?" maxlength="1000" required><button class="primary">Ask</button></form><div id="answer" class="answer" hidden></div></section>
-<section class="panel"><p class="eyebrow">SUBMISSIONS</p><h2>Review your work</h2><p class="muted">Upload an annotated packet exported from your iPad.</p>
-<form id="uploadForm"><select id="uploadDay" required></select><input id="file" type="file" accept="application/pdf" required><button class="secondary">Upload for review</button></form>
-<form id="confirmForm"><select id="confirmDay" required></select><button class="secondary">Mark complete</button></form></section>
-<section class="panel wide"><p class="eyebrow">LEARNING RECORD</p><h2>Mark your answers</h2><p class="muted">Record results after checking your solutions. These guide future revision.</p>
-<form id="markForm"><select id="markDay"></select><button class="secondary" type="button" id="loadMarks">Load questions</button><button class="primary">Save results</button></form><div id="marks" class="marks"></div><p id="progress" class="muted"></p></section>
-<section class="panel"><p class="eyebrow">REPORTS</p><h2>Review reports</h2><div id="reports" class="list"></div><button data-action="report" class="secondary">Generate report</button></section>
-<section class="panel wide"><div class="sectionhead"><div><p class="eyebrow">SYSTEM</p><h2>Workflow status</h2></div><button data-action="check" class="secondary">Run full check</button></div>
-<div id="jobs" class="jobs"></div><p id="index" class="muted"></p><div class="actions"><button data-action="collect" class="secondary">Check Telegram</button><button data-action="index" class="secondary">Index materials</button></div></section>
-</div><dialog id="eventDialog"><form id="eventForm"><h2>Edit timetable entry</h2><input id="eventId" type="hidden"><label>Date <input id="eventDate" type="date" required></label><label>Type <select id="eventKind"><option value="class">Class</option><option value="test">Test</option><option value="no_class">No class</option></select></label><label>Subject <select id="eventSubject"><option value="">General</option><option>Physics</option><option>Chemistry</option><option>Mathematics</option></select></label><label>Topic <input id="eventTopic"></label><label>Start <input id="eventStart" type="time"></label><label>End <input id="eventEnd" type="time"></label><button class="primary">Save entry</button><button type="button" id="cancelEvent" class="secondary">Cancel</button></form></dialog>
-</main><footer>Private workspace · Asia/Kolkata</footer><script src="/app.js"></script></body></html>
+</main>
+<dialog id="tools"><div class="dialoghead"><div><p class="eyebrow">WORKSPACE</p><h2>Study tools</h2></div><button id="closeTools" class="iconbtn" aria-label="Close">×</button></div>
+<nav id="toolTabs"><button data-tab="homework">Homework</button><button data-tab="notes">Notes</button><button data-tab="planning">Planning</button><button data-tab="review">Review</button><button data-tab="system">System</button><button data-tab="assistant">Ask</button></nav>
+<div class="toolbody">
+<section data-pane="homework"><h2>Homework brief</h2><div id="homeworkDetail"></div><h2>Upcoming tests</h2><div id="tests"></div><h2>Schedule changes</h2><div id="noticeDetails"></div></section>
+<section data-pane="notes" hidden><h2>Class notes</h2><div id="notesDetail"></div><button data-action="notes" class="quiet">Summarize next notes</button></section>
+<section data-pane="planning" hidden><h2>Packet focus</h2><form id="focusForm"><select id="focus"><option>All subjects</option><option>Physics</option><option>Chemistry</option><option>Mathematics</option></select><button class="primary">Save focus</button></form><div class="panelactions"><button data-action="packet" class="quiet">Run planner</button><button data-action="rebuild" class="quiet">Rebuild tomorrow</button><button id="addEvent" class="quiet">Add class or test</button></div></section>
+<section data-pane="review" hidden><h2>Review work</h2><form id="uploadForm"><select id="uploadDay" required></select><input id="file" type="file" accept="application/pdf" required><button class="primary">Upload</button></form>
+<form id="confirmForm"><select id="confirmDay"></select><button class="quiet">Mark complete</button></form>
+<h2>Mark answers</h2><form id="markForm"><select id="markDay"></select><button type="button" id="loadMarks" class="quiet">Load</button><button class="primary">Save results</button></form><div id="marks" class="marks"></div>
+<h2>Reports</h2><div id="reports"></div><button data-action="report" class="quiet">Generate report</button></section>
+<section data-pane="system" hidden><h2>Workflow status</h2><div id="jobDetail"></div><p id="index" class="muted"></p><div class="panelactions"><button data-action="collect" class="quiet">Check Telegram</button><button data-action="index" class="quiet">Index files</button></div>
+<h2>Find material</h2><form id="materialSearch"><input id="materialQuery" placeholder="Search titles"><button class="quiet">Search</button></form><div id="materials"></div></section>
+<section data-pane="assistant" hidden><h2>Ask local Ollama</h2><form id="askForm"><input id="question" placeholder="Ask about your study plan" maxlength="1000" required><button class="primary">Ask</button></form><div id="answer" class="answer" hidden></div></section>
+</div></dialog>
+<dialog id="eventDialog"><form id="eventForm"><h2>Edit timetable</h2><input id="eventId" type="hidden"><label>Date <input id="eventDate" type="date" required></label><label>Type <select id="eventKind"><option value="class">Class</option><option value="test">Test</option><option value="no_class">No class</option></select></label><label>Subject <select id="eventSubject"><option value="">General</option><option>Physics</option><option>Chemistry</option><option>Mathematics</option></select></label><label>Topic <input id="eventTopic"></label><label>Start <input id="eventStart" type="time"></label><label>End <input id="eventEnd" type="time"></label><button class="primary">Save</button><button type="button" id="cancelEvent" class="quiet">Cancel</button></form></dialog>
+<script src="/app.js"></script></body></html>

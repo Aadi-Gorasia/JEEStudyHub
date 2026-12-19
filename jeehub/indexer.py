@@ -386,3 +386,27 @@ def classify(db,data):
     db.execute("UPDATE documents SET subject=?,kind=?,chapter=?,cursor=0,state='new',error=NULL WHERE hash=?",
                (subject,kind,chapter,row["hash"]))
     db.commit()
+
+def visible_chapter(db,row):
+    """Read only the running header, avoiding topic words in question stems."""
+    if row["kind"]!="module":return None
+    db.execute("""CREATE TABLE IF NOT EXISTS visible_chapters(
+      doc TEXT,page INTEGER,chapter TEXT,PRIMARY KEY(doc,page))""")
+    cached=db.execute("SELECT chapter FROM visible_chapters WHERE doc=? AND page=?",
+                      (row["doc"],row["page"])).fetchone()
+    if cached:return cached[0]
+    import subprocess,os,shutil
+    from .topics import topic_match
+    with pymupdf.open(row["path"]) as pdf:
+        page=pdf[row["page"]-1];r=page.rect
+        pix=page.get_pixmap(matrix=pymupdf.Matrix(2,2),
+              clip=pymupdf.Rect(0,0,r.width,r.height*.09),alpha=False)
+    exe=shutil.which("tesseract") or "/opt/homebrew/bin/tesseract"
+    out=subprocess.run([exe,"stdin","stdout","--psm","6"],input=pix.tobytes("png"),
+          capture_output=True,timeout=25,env={**os.environ,"OMP_THREAD_LIMIT":"1"})
+    if out.returncode:raise RuntimeError("Running-header OCR failed")
+    header=out.stdout.decode(errors="replace")
+    chapter=topic_match(header,row["subject"] if "subject" in row.keys() else "")
+    db.execute("INSERT OR REPLACE INTO visible_chapters VALUES(?,?,?)",
+               (row["doc"],row["page"],chapter));db.commit()
+    return chapter

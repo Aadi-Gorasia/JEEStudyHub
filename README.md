@@ -7,8 +7,9 @@ A local study workspace for macOS. It collects Telegram documents, indexes quest
 - Telegram is checked every 15 minutes. Downloads and message checkpoints are saved locally.
 - The indexer catalogs the Modules folder and the Physics, Chemistry and Math subject libraries. Chapter-specific assignments, DPPs and modules are indexed in batches. Other files remain searchable under materials and can be classified in the dashboard. Scanned pages are read with local Tesseract. Source files stay in place.
 - The planner checks every five minutes. It prepares tomorrow's packet after 20:00 IST and can refresh an unsubmitted packet before 02:00 when source notices change. Every standard packet requires at least 20 unused questions per subject. A subject-only focus can be set in the dashboard.
+- Large reference books are supplementary. The planner checks chapter modules and DPPs first, including unfinished issued work and unindexed primary volumes. Book questions are eligible only after that check passes. Unmapped primary pages keep the gate closed. Volume scanning runs incrementally and its progress appears in the dashboard.
 - Test notices in the next seven days and recent homework inform chapter selection. A close test takes priority. Explicit exercise references are used when the source heading can be identified. Ambiguous references remain chapter-level practice.
-- Each packet has a cover, four question cards per page, working space and a local source manifest. Source pages are checked with OCR before publication. Previously issued source IDs, fingerprints and similar question text are checked to reduce repeats across copies. The planner prefers matching DPPs when available. The planner refuses to publish when it cannot find enough qualifying questions. Practice coverage warnings remain visible.
+- Each packet has a cover, a full-page dotted grid, and variable-size question cards with working space and estimated times. Printed exercise and PYQ labels appear when verified; otherwise the section is marked unverified. A separate source index links each question to the original file and page, with crop coordinates and hashes in CSV and JSON. Source pages are checked with OCR before publication. Previously issued source IDs, fingerprints and similar question text are checked to reduce repeats across copies. The planner prefers matching DPPs when available. The planner refuses to publish when it cannot find enough qualifying questions. Practice coverage warnings remain visible.
 - Taildrop checks the configured personal iPad every five minutes and sends newly published packets. The dashboard also serves PDFs directly. Received Taildrop PDFs with a recognizable date are routed to Working when their pages match the packet. Other files go to Needs Review.
 - At 23:00 IST the reviewer generates a daily PDF report. Sunday also produces a weekly report. A missed daily report is recovered the next day when possible.
 - Annotated PDFs uploaded through the dashboard go to Working when some question areas have edits. When all areas have edits they go to Done. You can also mark a submission complete explicitly. Visible edits are counted without assuming correctness. Self-marked results drive spaced revision intervals of 1, 3, 7 or 14 days.
@@ -16,7 +17,7 @@ A local study workspace for macOS. It collects Telegram documents, indexes quest
 
 ## Local files
 
-The default data directory is `~/Study/JEE Prep/StudyHub`. Daily PDFs and manifests are in `Daily/YYYY-MM-DD`. Submissions go to `Working` or `Done`. Reports, logs, the SQLite database and superseded packets are stored separately. Modules are read from `~/Study/JEE Prep/Modules`. Telegram credentials and the session are stored privately under `~/Library/Application Support/JEEStudyHub` and must never be committed.
+The default data directory is `~/Study/JEE Prep/StudyHub`. Daily PDFs and manifests are in `Daily/YYYY-MM-DD`. Submissions go to `Working` or `Done`. Reports, logs, the SQLite database and superseded packets are stored separately. Per-day source indexes live in `Sources/YYYY-MM-DD`. Modules are read from `~/Study/JEE Prep/Modules`. Telegram credentials and the session are stored privately under `~/Library/Application Support/JEEStudyHub` and must never be committed.
 
 ## Setup on a Mac
 
@@ -33,7 +34,13 @@ python3 -m venv .venv
 
 Initialization imports the existing local JEE Telegram archive, timetable evidence and historical packet references. It copies the existing authorized Telegram session when available. On a fresh machine without that archive, adapt the private configuration and authenticate Telegram before starting the collector. Set the `taildrop_peer` setting in the local database to the intended personal iPad's Tailscale hostname. Never expose the dashboard to the public internet.
 
-Open `http://YOUR_TAILSCALE_IP:8765` on a device connected to the same Tailscale network. The Mac must be awake, signed in and reachable. The installed awake job prevents system sleep on AC power. macOS power scheduling is managed separately.
+Use Tailscale Serve to open the dashboard over private HTTPS on the same tailnet. Point Serve at the Mac's loopback listener with `tailscale serve --bg http://127.0.0.1:8765`. The dashboard also listens on the configured private tailnet address. The Mac must be awake, signed in and reachable for live work. The awake job prevents system sleep on AC power in supported conditions. Closing a MacBook lid can still put it to sleep. macOS power scheduling is managed separately.
+
+## iPad access and class notes
+
+Open the HTTPS dashboard in Safari while the Mac is reachable. Use **Save offline** to cache today's and tomorrow's available packet, answers and source index. The dashboard also saves available files while it is open. Add the dashboard to the Home Screen for convenient access. Browser storage can be evicted, so Taildrop to the configured iPad is the additional delivery route. Taildrop requires the iPad to be online and may require accepting a file. Offline copies cannot generate packets, answer live questions or open original books on the sleeping Mac. New packets still require an awake hub.
+
+The timetable processes explicit Telegram reschedules and cancellations when a matching event can be identified. Ambiguous notices are shown for review. The dashboard summarizes teacher references and exposes timetable editing. Class notes are read page by page by the locally installed Ollama vision model `gemma4:12b-mlx`. Set `JEEHUB_VISION_MODEL` to another installed vision model if needed. Summaries are generated incrementally, link to the source page, and may contain transcription errors. The notes worker runs every 15 minutes and processes up to three pages per run.
 
 ## Operations
 
@@ -51,10 +58,12 @@ The installer uses per-user launchd jobs, including a 23:00 review trigger. Remo
 
 ## Limits and recovery
 
+Book chapter mapping uses PDF bookmarks and visible headings. Some volumes may remain unmapped until scanned or reviewed. The planner can use another chapter for revision while a chapter's primary material remains unresolved. Historical imports record what was issued, and do not establish that every old question was completed.
+
 OCR can misread mathematical symbols, diagrams or headings. Question crops and chapter matching are best-effort and can require inspection. An official answer key is not synthesized. The separate answer PDF includes original printed key pages when the source exercise and question number can be located. Other entries remain explicitly unverified. Source references are retained in the manifest and answer-key PDFs are excluded from student packets. A missing or ambiguous DPP is reported as a warning. Imported timetable and test dates depend on explicit evidence. A notice without a precise syllabus cannot support chapter-specific planning.
 
 A PDF edit is evidence of work, not proof of correctness. Reports and spaced revision use self-marked results when available. Taildrop delivery depends on the device being online and Tailscale accepting transfers. A received packet may still need to be opened on the iPad. The dashboard provides a second delivery route.
 
-The dashboard is intended for a trusted private Tailscale network. It has same-origin checks for changes and no public authentication layer. Do not port-forward it. The repository contains code only and excludes credentials, databases and student documents.
+The dashboard is intended for a trusted private Tailscale network. The private HTTPS address supports the offline service worker. Plain HTTP does not. It has same-origin checks for changes and no public authentication layer. Do not port-forward it. The repository contains code only and excludes credentials, databases and student documents.
 
 If a packet is blocked, inspect the planner status and index errors in the dashboard and local logs. The previous published version is preserved when rebuilding. The system retries scheduled jobs after transient failures. Source files and submissions are never deleted by the scheduler.

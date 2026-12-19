@@ -103,6 +103,8 @@ async def collect_async(db):
                 db.execute("INSERT OR REPLACE INTO messages VALUES(?,?,?,?,?,?)",
                            (chat,msg.id,sent,text,name,str(dest) if dest else None))
                 ingest_notice(db,f"{chat}:{msg.id}",sent,text)
+                from .notices import apply
+                apply(db,f"{chat}:{msg.id}",sent,text)
                 db.execute("INSERT OR REPLACE INTO checkpoints VALUES(?,?)",(chat,msg.id))
                 db.commit()
                 total+=1

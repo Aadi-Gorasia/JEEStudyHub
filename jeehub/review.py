@@ -13,6 +13,23 @@ def inspect_upload(day, data):
     day=date.fromisoformat(day).isoformat()
     base=DAILY/day
     manifest=json.loads((base/"manifest.json").read_text())
+    # Retain compatibility with a packet downloaded before a layout refresh.
+    candidates=[base]
+    current_ids=[q["id"] for q in manifest["questions"]]
+    for old in (HOME/"Superseded").glob("repack-"+day+"-*"):
+        try:
+            m=json.loads((old/"manifest.json").read_text())
+            if [q["id"] for q in m["questions"]]==current_ids:candidates.append(old)
+        except (OSError,ValueError,KeyError):pass
+    def score(folder,edited):
+        with pymupdf.open(folder/"Packet.pdf") as src:
+            if len(src)!=len(edited):return float("inf")
+            a=src[0].get_pixmap(matrix=pymupdf.Matrix(.3,.3),alpha=False).samples
+            b=edited[0].get_pixmap(matrix=pymupdf.Matrix(.3,.3),alpha=False).samples
+            return sum(abs(x-y) for x,y in zip(a,b))/max(1,len(a)) if len(a)==len(b) else float("inf")
+    with pymupdf.open(stream=data,filetype="pdf") as edited:
+        base=min(candidates,key=lambda folder:score(folder,edited))
+        if base!=DAILY/day:manifest=json.loads((base/"manifest.json").read_text())
     with pymupdf.open(stream=data,filetype="pdf") as edited, pymupdf.open(base/"Packet.pdf") as original:
         if len(edited)!=len(original):raise ValueError("Page count differs from the original packet")
         changed=[]

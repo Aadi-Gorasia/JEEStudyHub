@@ -6,8 +6,9 @@ from .store import connect, job, lock, now
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("command",choices=["init","index","collect","plan","review","cycle","serve","status","rebuild","transfer"])
+    p.add_argument("command",choices=["init","index","collect","plan","review","cycle","serve","status","rebuild","transfer","notes","refresh-layout"])
     p.add_argument("--manual",action="store_true")
+    p.add_argument("--day")
     p.add_argument("--host",default="127.0.0.1")
     p.add_argument("--port",type=int,default=8765)
     a=p.parse_args()
@@ -35,13 +36,18 @@ def main():
                 db=connect()
                 try:
                     job(db,"index","running","Checking local sources")
+                    from .notices import backfill
+                    backfill(db)
                     from .library import discover_library, resolve_unclassified, repair_title_metadata
                     added=discover(db)
                     library_added=discover_library(db)
                     repair_title_metadata(db)
                     resolved=resolve_unclassified(db)
+                    from .volumes import discover as discover_volumes, scan
+                    volumes=discover_volumes(db)
+                    scanned=scan(db,120)
                     n=run_index(db,30)
-                    job(db,"index","ok",f"Indexed {n} pages, {added} modules and {library_added} library files")
+                    job(db,"index","ok",f"Indexed {n} pages, {library_added} sheets, {volumes} volumes; scanned {scanned} volume pages")
                     print(n)
                 finally:db.close()
         elif a.command=="collect":
@@ -50,6 +56,12 @@ def main():
         elif a.command=="plan":
             from .planner import tick
             print(json.dumps(tick()))
+        elif a.command=="refresh-layout":
+            from .planner import refresh_layout
+            print(refresh_layout(a.day or str(now().date()+timedelta(days=1))))
+        elif a.command=="notes":
+            from .notes import tick
+            print(tick())
         elif a.command=="transfer":
             from .transfer import tick
             print(tick())
@@ -60,7 +72,10 @@ def main():
             from .review import tick
             print(tick(force=a.manual))
     except Exception as exc:
-        db=connect();job(db,"collector" if a.command=="collect" else a.command,"attention",f"{type(exc).__name__}: {exc}"[:400]);db.close()
+        if isinstance(exc,RuntimeError) and "already running" in str(exc):
+            print(str(exc));return
+        name={"collect":"collector","plan":"planner","rebuild":"planner","refresh-layout":"planner"}.get(a.command,a.command)
+        db=connect();job(db,name,"attention",f"{type(exc).__name__}: {exc}"[:400]);db.close()
         traceback.print_exc()
         raise SystemExit(1)
 if __name__=="__main__":main()

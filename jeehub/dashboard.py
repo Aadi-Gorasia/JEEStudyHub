@@ -16,7 +16,7 @@ from .review import inspect_upload, confirm, tick
 
 ROOT=Path(__file__).resolve().parent.parent
 WEB=ROOT/"web"
-ACTIONS={"check":"cycle","packet":"plan","report":"review","collect":"collect","index":"index","rebuild":"rebuild"}
+ACTIONS={"notes":"notes","check":"cycle","packet":"plan","report":"review","collect":"collect","index":"index","rebuild":"rebuild"}
 
 def status():
     db=connect()
@@ -24,7 +24,7 @@ def status():
         today=now().date()
         monday=today-timedelta(days=today.weekday())
         events=[dict(r) for r in db.execute("SELECT * FROM events WHERE day BETWEEN ? AND ? ORDER BY day,start,subject",
-                 (str(monday),str(monday+timedelta(days=13))))]
+                 (str(monday),str(today+timedelta(days=30))))]
         # Include future notices beyond the two-week timetable.
         tests=[dict(r) for r in db.execute("SELECT * FROM events WHERE kind='test' AND day>=? ORDER BY day LIMIT 60",(str(today),))]
         packets=[dict(r) for r in db.execute("SELECT p.*,s.state submission,s.attempts FROM packets p LEFT JOIN submissions s ON s.day=p.day ORDER BY p.day DESC LIMIT 14")]
@@ -33,6 +33,7 @@ def status():
                 m=json.loads(Path(p["manifest"]).read_text())
                 from .schedule import blocks
                 p["schedule"]=blocks(m["questions"])
+                p["version"]=m["pdf_sha256"]
                 p["count"]=len(m["questions"]);p["warnings"]=m.get("warnings",[])
                 p["subjects"]={s:sum(q["subject"]==s for q in m["questions"]) for s in ("Physics","Chemistry","Mathematics")}
             except (OSError,ValueError,KeyError):p["count"]=0
@@ -40,7 +41,16 @@ def status():
         from .homework import references
         homework=references(db,today)
         backlog=[p["day"] for p in packets if p["day"]<str(today) and p.get("submission")!="done"]
-        return {"homework":homework,"backlog":backlog,"now":now().isoformat(),"monday":str(monday),"events":events,"tests":tests,
+        volume_status=[]
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='volume_scan'").fetchone():
+            volume_status=[dict(r) for r in db.execute("""SELECT d.subject,d.kind,count(*) volumes,
+              sum(v.complete) scanned,sum(v.uncertain) unmapped
+              FROM volume_scan v JOIN documents d ON d.hash=v.doc GROUP BY d.subject,d.kind""")]
+        from .notes import summaries
+        from .homework import summaries as homework_summaries
+        from .notices import recent
+        return {"note_summaries":summaries(db),"homework_summary":homework_summaries(homework),
+                "schedule_notices":recent(db),"volumes":volume_status,"homework":homework,"backlog":backlog,"now":now().isoformat(),"monday":str(monday),"events":events,"tests":tests,
           "packets":packets,"jobs":[dict(r) for r in db.execute("SELECT * FROM jobs ORDER BY name")],
           "index":[dict(r) for r in db.execute("SELECT kind,state,count(*) count FROM documents GROUP BY kind,state")],
           "reports":[dict(r) for r in db.execute("SELECT period,updated FROM reports ORDER BY period DESC LIMIT 20")],
@@ -107,12 +117,60 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("X-Frame-Options","DENY")
         self.end_headers();self.wfile.write(data)
+    def send_file(self,path,ctype="application/pdf"):
+        # Support PDF viewers that request byte ranges, including large books.
+        import re
+        path=Path(path)
+        size=path.stat().st_size
+        start,end=0,size-1
+        value=self.headers.get("Range")
+        if value:
+            m=re.fullmatch(r"bytes=(\d*)-(\d*)",value.strip())
+            if not m or not any(m.groups()):return self.send(416,{"error":"Invalid range"})
+            if m[1]:
+                start=int(m[1]);end=min(int(m[2]),size-1) if m[2] else size-1
+            else:start=max(0,size-int(m[2]))
+            if start>end or start>=size:return self.send(416,{"error":"Range outside file"})
+        self.send_response(206 if value else 200)
+        self.send_header("Content-Type",ctype)
+        self.send_header("Content-Length",str(end-start+1))
+        self.send_header("Accept-Ranges","bytes")
+        if value:self.send_header("Content-Range",f"bytes {start}-{end}/{size}")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.end_headers()
+        try:
+            with path.open("rb") as f:
+                f.seek(start);left=end-start+1
+                while left:
+                    chunk=f.read(min(left,1024*1024))
+                    if not chunk:break
+                    self.wfile.write(chunk);left-=len(chunk)
+        except (BrokenPipeError,ConnectionResetError):pass
     def do_GET(self):
         try:
             url=urlparse(self.path);p=url.path
             if p=="/api/status":return self.send(200,status())
-            if p in ("/","/app.js","/style.css"):
+            if p in ("/","/app.js","/style.css","/sw.js","/manifest.webmanifest","/icon.svg"):
                 f=WEB/({"/":"index.html"}.get(p,p[1:]))
+            elif p=="/api/notes":
+                from .notes import summaries
+                db=connect()
+                try:return self.send(200,summaries(db,all_pages=True))
+                finally:db.close()
+            elif p.startswith("/note/"):
+                import re
+                doc=p.split("/")[-1]
+                if not re.fullmatch(r"[0-9a-f]{64}",doc):raise ValueError("Invalid note")
+                db=connect()
+                try:r=db.execute("SELECT path FROM documents WHERE hash=? AND kind='notes'",(doc,)).fetchone()
+                finally:db.close()
+                if not r:raise ValueError("Note not found")
+                f=Path(r["path"])
+                from .store import sha
+                from .indexer import cached_sha
+                st=f.stat()
+                if cached_sha(str(f),st.st_size,st.st_mtime_ns)!=doc:raise ValueError("Note changed")
+                return self.send_file(f)
             elif p=="/api/materials":
                 from .indexer import materials
                 db=connect()
@@ -122,6 +180,23 @@ class Handler(BaseHTTPRequestHandler):
                 from .learning import packet_questions
                 day=date.fromisoformat(parse_qs(url.query).get("day",[""])[0]).isoformat()
                 return self.send(200,packet_questions(day))
+            elif p.startswith("/source/"):
+                parts=p.strip("/").split("/")
+                if len(parts)!=3:raise ValueError("Invalid source")
+                day=date.fromisoformat(parts[1]).isoformat()
+                index=int(parts[2])
+                manifest=json.loads((DAILY/day/"manifest.json").read_text())
+                if index<1 or index>len(manifest["questions"]):raise ValueError("Source not found")
+                q=manifest["questions"][index-1]
+                f=Path(q["path"])
+                from .indexer import cached_sha
+                st=f.stat()
+                if cached_sha(str(f),st.st_size,st.st_mtime_ns)!=q["doc"]:
+                    raise ValueError("Source file has changed")
+                return self.send_file(f)
+            elif p.startswith("/sources/"):
+                day=date.fromisoformat(p.split("/")[-1]).isoformat()
+                f=HOME/"Sources"/day/"Sources.pdf"
             elif p.startswith("/packet/"):
                 day=date.fromisoformat(p.split("/")[-1]).isoformat()
                 f=DAILY/day/"Packet.pdf"
@@ -137,6 +212,7 @@ class Handler(BaseHTTPRequestHandler):
                 f=Path(r[0])
             else:return self.send(404,{"error":"Not found"})
             if not f.is_file():return self.send(404,{"error":"File not found"})
+            if f.suffix==".pdf":return self.send_file(f)
             return self.send(200,f.read_bytes(),mimetypes.guess_type(str(f))[0] or "application/octet-stream")
         except (ValueError,OSError) as e:return self.send(400,{"error":str(e)})
     def do_POST(self):
@@ -185,4 +261,10 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
 
 def serve(host,port):
-    ThreadingHTTPServer((host,port),Handler).serve_forever()
+    # Tailscale Serve proxies to loopback. Keep the private tailnet listener too.
+    import threading
+    server=ThreadingHTTPServer((host,port),Handler)
+    if host not in ("127.0.0.1","localhost"):
+        local=ThreadingHTTPServer(("127.0.0.1",port),Handler)
+        threading.Thread(target=local.serve_forever,daemon=True).start()
+    server.serve_forever()

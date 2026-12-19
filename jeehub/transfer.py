@@ -48,15 +48,23 @@ def tick():
             for row in db.execute("SELECT * FROM packets WHERE day BETWEEN ? AND ?",
                                   (str(now().date()),str(now().date()+timedelta(days=1)))).fetchall():
                 from .store import sha,put_setting
-                h=sha(row["path"]);key="taildrop:"+row["day"]
-                if setting(db,key)==h:continue
-                with tempfile.TemporaryDirectory(dir=HOME) as tmp:
-                    file=Path(tmp)/("JEE-"+row["day"]+".pdf")
-                    shutil.copyfile(row["path"],file)
-                    target=matches[0]["TailscaleIPs"][0]
-                    result=command(["file","cp",str(file),target+":"],120)
-                    if result.returncode:raise RuntimeError(result.stderr.strip()[:200] or "Taildrop delivery failed")
-                put_setting(db,key,h);sent+=1
+                day=row["day"]
+                files=[("taildrop:"+day,Path(row["path"]),"JEE-"+day+".pdf"),
+                       ("taildrop-sources:"+day,HOME/"Sources"/day/"Sources.pdf","JEE-Sources-"+day+".pdf"),
+                       ("taildrop-answers:"+day,HOME/"Answer Keys"/(day+".pdf"),"JEE-Answers-"+day+".pdf")]
+                for key,source,name in files:
+                    if not source.is_file():continue
+                    h=sha(source)
+                    if setting(db,key)==h:continue
+                    if key.startswith("taildrop:") and setting(db,key):
+                        name=name[:-4]+"-"+h[:6]+".pdf"
+                    with tempfile.TemporaryDirectory(dir=HOME) as tmp:
+                        file=Path(tmp)/name
+                        shutil.copyfile(source,file)
+                        target=matches[0]["TailscaleIPs"][0]
+                        result=command(["file","cp",str(file),target+":"],120)
+                        if result.returncode:raise RuntimeError(result.stderr.strip()[:200] or "Taildrop delivery failed")
+                    put_setting(db,key,h);sent+=1
             job(db,"transfer","ok",f"Taildrop checked, {sent} packets sent")
             return sent
         except Exception as exc:

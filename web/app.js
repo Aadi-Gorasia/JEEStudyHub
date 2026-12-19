@@ -1,41 +1,151 @@
 const $=id=>document.getElementById(id);
-function el(tag,cls,txt){let n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n}
-function notice(t){$('notice').textContent=t;$('notice').hidden=!t}
-async function req(path,data,raw=false){let o=data===undefined?{}:{method:'POST',headers:{'Content-Type':raw?'application/pdf':'application/json'},body:raw?data:JSON.stringify(data)};let r=await fetch(path,o);let j=await r.json();if(!r.ok)throw Error(j.error||'Request failed');return j}
-function row(parent,title,sub,href){let n=el('div','row');let a=el(href?'a':'span','',title);if(href)a.href=href;n.append(a);if(sub)n.append(el('small','',sub));parent.append(n)}
-function dayAdd(s,n){let d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
-async function refresh(){try{
-let s=await req('/api/status');window.hubState=s;let today=s.now.slice(0,10);$('live').textContent='Local hub online';$('date').textContent=new Date(today+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' · IST';
-let p=s.packets.find(p=>p.day===today)||s.packets.find(p=>p.day>today);
-$('packetTitle').textContent=p?(p.day===today?'Today’s packet':'Next packet · '+p.day):'No packet published yet';
-$('packetMeta').textContent=p?(p.count+' questions · '+(p.submission||'Ready')+(p.warnings.length?' · '+p.warnings.join('; '):'')):'Run the planner to check what is missing.';
-$('openPacket').hidden=!p;$('openAnswers').hidden=!p;if(p){$('openPacket').href='/packet/'+p.day;$('openAnswers').href='/answers/'+p.day;}
-$('schedule').replaceChildren();if(p&&p.schedule){for(let b of p.schedule.blocks)row($('schedule'),b.start+' – '+b.end+' · '+b.subject,b.count+' questions · estimated '+b.minutes+' min');if(!p.schedule.fits)row($('schedule'),'Estimated work exceeds the morning window','Use the optional evening hour if available.')}else row($('schedule'),'No packet schedule yet','Publish a packet to see its study blocks.');
-$('breakdown').replaceChildren();if(p)for(let [k,v] of Object.entries(p.subjects))if(v)$('breakdown').append(el('span','',k+' '+v));
-$('weekRange').textContent=s.monday+' – '+dayAdd(s.monday,6);$('week').replaceChildren();
-for(let i=0;i<7;i++){let day=dayAdd(s.monday,i),d=new Date(day+'T12:00:00Z'),n=el('div','day'+(day===today?' today':''));n.append(el('small','',d.toLocaleDateString('en-GB',{weekday:'short',timeZone:'UTC'})),el('b','',String(d.getUTCDate())));let events=s.events.filter(e=>e.day===day);if(!events.length)n.append(el('small','','No entries'));for(let e of events){let b=el('button','event',(e.start?e.start+' · ':'')+(e.subject||e.kind)+(e.kind==='test'?' · Test':'')+(e.topic?' · '+e.topic:''));b.onclick=()=>editEvent(e);n.append(b)}$('week').append(n)}
-$('homework').replaceChildren();for(let [subject,h] of Object.entries(s.homework||{}))row($('homework'),subject+' · '+(h.chapter||'Chapter unconfirmed'),h.sent.slice(0,10)+' · '+h.text.slice(0,150));$('backlog').textContent='Unfinished earlier packets: '+s.backlog.length;
-$('tests').replaceChildren();if(!s.tests.length)row($('tests'),'No dated test notices found','Check Telegram for new notices.');for(let e of s.tests.slice(0,9))row($('tests'),e.day+' · '+(e.subject||'Test notice'),e.topic||e.evidence.slice(0,90));
-$('focus').value=s.focus;$('jobs').replaceChildren();for(let j of s.jobs){let n=el('div','job'+(j.state==='attention'?' attention':''));n.append(el('b','',j.name+' · '+j.state),el('small','',j.detail),el('small','',j.updated.slice(0,16)));$('jobs').append(n)}
-$('index').textContent='Materials: '+s.index.filter(x=>['module','dpp','practice','other','notes','timetable','key'].includes(x.kind)).map(x=>x.count+' '+x.kind+' '+x.state).join(' · ');
-$('progress').textContent='Recorded results: '+s.performance.map(x=>x.subject+' '+x.result+' '+x.count).join(' · ');
-$('reports').replaceChildren();if(!s.reports.length)row($('reports'),'No reports yet','Daily review runs at 23:00 IST.');for(let r of s.reports)row($('reports'),r.period,r.updated.slice(0,16),'/report/'+r.period);
-for(let id of ['uploadDay','confirmDay','markDay']){let old=$(id).value;$(id).replaceChildren();for(let p of s.packets){let o=el('option','',p.day+(p.submission?' · '+p.submission:''));o.value=p.day;$(id).append(o)}if([...$(id).options].some(o=>o.value===old))$(id).value=old}
-}catch(e){$('live').textContent='Hub unavailable';notice(e.message)}}
-$('refresh').onclick=refresh;
-for(let b of document.querySelectorAll('[data-action]'))b.onclick=async()=>{if(b.dataset.action==='rebuild'&&!confirm('Rebuild tomorrow’s packet? The previous version will be kept.'))return;try{let r=await req('/api/action',{action:b.dataset.action});notice('Started '+r.started+'. Refresh status to see the result.');setTimeout(refresh,2500)}catch(e){notice(e.message)}};
+const el=(tag,cls='',text='')=>{let n=document.createElement(tag);if(cls)n.className=cls;n.textContent=text;return n};
+let state=null,online=true,worker=null,noticeTimer,markDay='';
+function notice(t){let n=$('notice');n.textContent=t;n.hidden=!t;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>n.hidden=true,5000)}
+async function req(path,data,raw=false){
+  let opts=data===undefined?{}:{method:'POST',headers:{'Content-Type':raw?'application/pdf':'application/json'},body:raw?data:JSON.stringify(data)};
+  let r=await fetch(path,opts);
+  if(!r.ok){let err;try{err=(await r.json()).error}catch{}throw Error(err||'Hub unavailable')}
+  if(path==='/api/status')online=!r.headers.has('X-Study-Cached');
+  return r.json();
+}
+function item(parent,title,detail='',href=''){
+ let n=el('div','item'),t=el(href?'a':'b','',title);if(href)t.href=href;
+ n.append(t);if(detail)n.append(el('small','',detail));parent.append(n);return n;
+}
+function plainNote(s){return (s||'').replace(/\*\*|__|^#{1,6}\s*|^[*]\s+/gm,'').replace(/\s+/g,' ').trim()}
+function empty(parent,text){parent.append(el('p','muted',text))}
+function dateAdd(s,n){let d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
+function openTool(tab='planning'){
+ $('tools').showModal();selectTab(tab);
+}
+function selectTab(tab){
+ for(let b of document.querySelectorAll('[data-tab]'))b.setAttribute('aria-selected',String(b.dataset.tab===tab));
+ for(let p of document.querySelectorAll('[data-pane]'))p.hidden=p.dataset.pane!==tab;
+ if(tab==='notes')loadNotes();
+}
+async function loadNotes(){
+ const box=$('notesDetail');box.replaceChildren();
+ try{
+  const rows=await req('/api/notes');
+  if(!rows.length)empty(box,'No pages summarized yet.');
+  for(const n of rows){
+   let row=item(box,n.title+' · page '+n.start,plainNote(n.summary),'/note/'+n.doc+'#page='+n.start);
+  }
+ }catch(e){empty(box,'Full note history requires the Mac connection.')}
+}
+$('openTools').onclick=()=>openTool();
+$('closeTools').onclick=()=>$('tools').close();
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>openTool(b.dataset.tool));
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>selectTab(b.dataset.tab));
+$('prevDays').onclick=()=>$('week').scrollBy({left:-450,behavior:'smooth'});
+$('nextDays').onclick=()=>$('week').scrollBy({left:450,behavior:'smooth'});
+function calendar(s){
+ const today=s.now.slice(0,10),w=$('week'),pos=w.scrollLeft;
+ w.replaceChildren();
+ for(let i=0;i<21;i++){
+  let day=dateAdd(today,i),d=new Date(day+'T12:00:00Z'),n=el('div','day'+(!i?' today':''));
+  n.append(el('small','',!i?'TODAY':d.toLocaleDateString('en-GB',{weekday:'short',timeZone:'UTC'}).toUpperCase()),
+    el('b','',d.toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})));
+  let events=s.events.filter(e=>e.day===day).sort((a,b)=>(a.start||'99').localeCompare(b.start||'99'));
+  if(!events.length)n.append(el('small','','No entries'));
+  for(let e of events){
+    let b=el('button','event',[(e.start||''),e.subject||e.kind,e.topic||''].filter(Boolean).join(' · '));
+    b.onclick=()=>editEvent(e);n.append(b);
+  }
+  w.append(n);
+ }
+ w.scrollLeft=pos;
+}
+function show(s){
+ state=s;const today=s.now.slice(0,10);
+ $('live').textContent=online?'Mac online':'Offline copy';$('live').className='status'+(online?'':' bad');
+ $('date').textContent=new Date(today+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})+' · IST';
+ let p=s.packets.find(p=>p.day===today)||s.packets.find(p=>p.day>today);
+ $('packetTitle').textContent=p?(p.day===today?'Today’s packet':'Next packet'):'No packet yet';
+ $('packetBadge').textContent=p?p.day:'';
+ $('packetMeta').textContent=p?`${p.count} questions · ${p.schedule?.total_minutes||p.schedule?.blocks?.reduce((a,b)=>a+b.minutes,0)||0} min estimated`:'Run the planner to check what is missing.';
+ $('breakdown').replaceChildren();if(p)for(let [k,v] of Object.entries(p.subjects||{}))if(v)$('breakdown').append(el('span','',k+' '+v));
+ for(let [id,route] of [['openPacket','packet'],['openAnswers','answers'],['openSources','sources']]){
+   $(id).hidden=!p;if(p)$(id).href='/'+route+'/'+p.day;
+ }
+ $('schedule').replaceChildren();
+ if(p?.schedule){
+   for(let b of p.schedule.blocks)$('schedule').append(el('div','',`${b.start}–${b.end} · ${b.subject} · ${b.count} Q · ${b.minutes}m`));
+   if(!p.schedule.fits)$('schedule').append(el('div','attention',`Outside morning plan · ${p.schedule.overflow_minutes} min remaining`));
+ }
+ calendar(s);
+ $('homework').replaceChildren();$('homeworkDetail').replaceChildren();
+ for(let h of s.homework_summary||[]){
+   item($('homework'),h.subject+' · '+h.chapter,h.items.slice(0,3).join(' · '));
+   item($('homeworkDetail'),h.subject+' · '+h.chapter,h.items.join(' | ')+' · '+h.sent);
+ }
+ if(!$('homework').children.length)empty($('homework'),'No confirmed homework references.');
+ $('backlog').textContent='Unfinished packets · '+s.backlog.length;
+ $('tests').replaceChildren();for(let e of s.tests.slice(0,12))item($('tests'),e.day+' · '+(e.subject||'Test'),e.topic||'General test notice');
+ $('noticeDetails').replaceChildren();for(let n of s.schedule_notices||[])item($('noticeDetails'),n.state,n.detail+' · '+n.sent.slice(0,10));
+ $('noteSummaries').replaceChildren();
+ for(let n of s.note_summaries||[]){
+   item($('noteSummaries'),(n.subject||'Notes')+' · '+(n.chapter||n.title),plainNote(n.summary).slice(0,170)+'…');
+
+ }
+ if(!s.note_summaries?.length)empty($('noteSummaries'),'Waiting for the local notes worker.');
+ $('jobs').replaceChildren();$('jobDetail').replaceChildren();
+ for(let j of s.jobs){
+   let n=el('div','job');n.append(el('b','',j.name),el('small','',j.state),el('span','dot '+j.state));$('jobs').append(n);
+   item($('jobDetail'),j.name+' · '+j.state,j.detail+' · '+j.updated.slice(0,16));
+ }
+ $('index').textContent=(s.index||[]).map(x=>x.count+' '+x.kind+' '+x.state).join(' · ');
+ $('focus').value=s.focus;
+ $('reports').replaceChildren();for(let r of s.reports||[])item($('reports'),r.period,r.updated.slice(0,16),'/report/'+r.period);
+ for(let id of ['uploadDay','confirmDay','markDay']){
+   let old=$(id).value;$(id).replaceChildren();
+   for(let packet of s.packets){let o=el('option','',packet.day);o.value=packet.day;$(id).append(o)}
+   if([...$(id).options].some(o=>o.value===old))$(id).value=old;
+ }
+ document.querySelectorAll('[data-action],#focusForm button,#uploadForm button,#confirmForm button,#markForm button,#askForm button').forEach(b=>b.disabled=!online);
+}
+async function refresh(){
+ try{let s=await req('/api/status');show(s);if(online)savePackets(s,false)}
+ catch(e){online=false;$('live').textContent='Hub unavailable';$('live').className='status bad';notice(e.message)}
+}
+async function action(name){
+ if(!online)return notice('Reconnect to the Mac for this action.');
+ if(name==='rebuild'&&!confirm('Rebuild tomorrow’s packet? The previous version is kept.'))return;
+ try{let r=await req('/api/action',{action:name});notice('Started '+r.started);setTimeout(refresh,2500)}catch(e){notice(e.message)}
+}
+document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>action(b.dataset.action));
 $('focusForm').onsubmit=async e=>{e.preventDefault();try{await req('/api/focus',{subject:$('focus').value});notice('Focus saved.')}catch(e){notice(e.message)}};
-$('askForm').onsubmit=async e=>{e.preventDefault();let a=$('answer');a.hidden=false;a.textContent='Asking local Ollama…';try{a.textContent=(await req('/api/ask',{question:$('question').value})).answer}catch(e){a.textContent=e.message}};
-$('uploadForm').onsubmit=async e=>{e.preventDefault();try{let r=await req('/api/upload?day='+$('uploadDay').value,$('file').files[0],true);notice('Saved to '+r.state+'. '+r.marked+' of '+r.total+' question areas contain edits.');refresh()}catch(e){notice(e.message)}};
-$('confirmForm').onsubmit=async e=>{e.preventDefault();if(!confirm('Confirm that this packet is complete?'))return;try{await req('/api/confirm',{day:$('confirmDay').value});notice('Moved to Done.');refresh()}catch(e){notice(e.message)}};
+$('askForm').onsubmit=async e=>{e.preventDefault();$('answer').hidden=false;$('answer').textContent='Asking Ollama…';try{$('answer').textContent=(await req('/api/ask',{question:$('question').value})).answer}catch(e){$('answer').textContent=e.message}};
+$('uploadForm').onsubmit=async e=>{e.preventDefault();try{let r=await req('/api/upload?day='+$('uploadDay').value,$('file').files[0],true);notice('Saved to '+r.state+' · '+r.marked+'/'+r.total);refresh()}catch(e){notice(e.message)}};
+$('confirmForm').onsubmit=async e=>{e.preventDefault();if(!confirm('Mark this packet complete?'))return;try{await req('/api/confirm',{day:$('confirmDay').value});notice('Marked complete.');refresh()}catch(e){notice(e.message)}};
+$('loadMarks').onclick=async()=>{try{markDay=$('markDay').value;let qs=await req('/api/questions?day='+markDay);$('marks').replaceChildren();qs.forEach((q,i)=>{
+ let n=el('div','markitem'),s=el('select');s.dataset.id=q.id;n.append(el('b','',q.subject+' Q'+(i+1)));
+ for(let v of ['','right','wrong','skip']){let o=el('option','',v||'Unmarked');o.value=v;s.append(o)}s.value=q.result||'';n.append(s);$('marks').append(n);
+ })}catch(e){notice(e.message)}};
+$('markForm').onsubmit=async e=>{e.preventDefault();if(markDay!==$('markDay').value)return notice('Load the selected packet first.');let results={};$('marks').querySelectorAll('select').forEach(s=>{if(s.value)results[s.dataset.id]=s.value});try{await req('/api/results',{day:markDay,results});notice('Results saved.');refresh()}catch(e){notice(e.message)}};
+function editEvent(e={}){
+ $('eventId').value=e.id||'';$('eventDate').value=e.day||state?.now.slice(0,10)||'';
+ $('eventKind').value=e.kind||'class';$('eventSubject').value=e.subject||'';$('eventTopic').value=e.topic||'';
+ $('eventStart').value=e.start||'';$('eventEnd').value=e.end||'';$('eventDialog').showModal();
+}
+$('addEvent').onclick=()=>{$('tools').close();editEvent()};
+$('cancelEvent').onclick=()=>$('eventDialog').close();
+$('eventForm').onsubmit=async e=>{e.preventDefault();try{await req('/api/event',{id:$('eventId').value||null,day:$('eventDate').value,kind:$('eventKind').value,subject:$('eventSubject').value,topic:$('eventTopic').value,start:$('eventStart').value,end:$('eventEnd').value});$('eventDialog').close();notice('Timetable saved.');refresh()}catch(e){notice(e.message)}};
+$('materialSearch').onsubmit=async e=>{e.preventDefault();try{
+ let rows=await req('/api/materials?q='+encodeURIComponent($('materialQuery').value));$('materials').replaceChildren();
+ for(let r of rows)item($('materials'),r.title,[r.subject,r.kind,r.chapter,r.state].filter(Boolean).join(' · '));
+ if(!rows.length)empty($('materials'),'No matching materials.');
+ }catch(e){notice(e.message)}};
+function savePackets(s,manual){
+ if(!worker){if(manual)notice('Offline storage needs the HTTPS dashboard.');return}
+ let today=s.now.slice(0,10),packets=s.packets.filter(p=>p.day>=today&&p.day<=dateAdd(today,1)).map(p=>({day:p.day,version:p.version}));
+ worker.postMessage({type:'SAVE_PACKETS',packets,manual});if(manual)notice('Saving available packets on this device…');
+}
+$('saveOffline').onclick=async()=>{if(!state||!online)return notice('Connect to the Mac first.');
+ try{if(navigator.storage?.persist)await navigator.storage.persist();savePackets(state,true)}catch(e){notice(e.message)}};
+if('serviceWorker' in navigator&&location.protocol==='https:'){
+ navigator.serviceWorker.register('/sw.js').then(()=>navigator.serviceWorker.ready).then(reg=>{worker=reg.active;if(state&&online)savePackets(state,false)}).catch(()=>{});
+ navigator.serviceWorker.addEventListener('message',e=>{if(e.data?.type==='OFFLINE_SAVED'&&e.data.manual)notice(e.data.failed?.length?'Some files could not be saved.':'Available packets saved offline.')});
+}
 refresh();setInterval(refresh,60000);
-
-let markDay='';
-$('loadMarks').onclick=async()=>{try{markDay=$('markDay').value;let qs=await req('/api/questions?day='+markDay);$('marks').replaceChildren();qs.forEach((q,i)=>{let n=el('div','markitem');n.append(el('b','',q.subject+' · Q'+(i+1)));let s=el('select');s.dataset.id=q.id;for(let v of ['', 'right','wrong','skip']){let o=el('option','',v||'Unmarked');o.value=v;s.append(o)}s.value=q.result||'';n.append(s);$('marks').append(n)})}catch(e){notice(e.message)}};
-$('markForm').onsubmit=async e=>{e.preventDefault();if(!markDay||markDay!==$('markDay').value){notice('Load the selected packet first.');return}let results={};for(let s of $('marks').querySelectorAll('select'))if(s.value)results[s.dataset.id]=s.value;try{await req('/api/results',{day:markDay,results});notice('Results saved for spaced revision.');refresh()}catch(e){notice(e.message)}};
-
-function editEvent(e={}){$('eventId').value=e.id||'';$('eventDate').value=e.day||(window.hubState.now.slice(0,10));$('eventKind').value=e.kind||'class';$('eventSubject').value=e.subject||'';$('eventTopic').value=e.topic||'';$('eventStart').value=e.start||'';$('eventEnd').value=e.end||'';$('eventDialog').showModal()}
-$('addEvent').onclick=()=>editEvent();$('cancelEvent').onclick=()=>$('eventDialog').close();
-$('eventForm').onsubmit=async e=>{e.preventDefault();let data={id:$('eventId').value||null,day:$('eventDate').value,kind:$('eventKind').value,subject:$('eventSubject').value,topic:$('eventTopic').value,start:$('eventStart').value,end:$('eventEnd').value};try{await req('/api/event',data);$('eventDialog').close();notice('Timetable saved.');refresh()}catch(e){notice(e.message)}};
-
-$('materialSearch').onsubmit=async e=>{e.preventDefault();try{let items=await req('/api/materials?q='+encodeURIComponent($('materialQuery').value));$('materials').replaceChildren();for(let m of items){let n=el('div','row');n.append(el('b','',m.title),el('small','',[m.subject||'Unclassified',m.kind,m.state,m.chapter||'',m.error||''].filter(Boolean).join(' · ')));let edit=el('details');edit.append(el('summary','','Edit classification'));let form=el('form');let subject=el('select'),kind=el('select'),chapter=el('input');for(let v of ['Physics','Chemistry','Mathematics']){let o=el('option','',v);subject.append(o)}subject.value=m.subject||'Physics';for(let v of ['module','dpp','practice','notes','key','timetable','other']){let o=el('option','',v);kind.append(o)}kind.value=m.kind;chapter.placeholder='Exact chapter name (optional)';chapter.value=m.chapter||'';let save=el('button','secondary','Save classification');form.append(subject,kind,chapter,save);form.onsubmit=async e=>{e.preventDefault();try{await req('/api/classify',{hash:m.hash,path:m.path,subject:subject.value,kind:kind.value,chapter:chapter.value});notice('Classification saved.');$('materialSearch').requestSubmit()}catch(e){notice(e.message)}};edit.append(form);n.append(edit);$('materials').append(n)}if(!items.length)row($('materials'),'No matching files','Try another title.')}catch(e){notice(e.message)}};
