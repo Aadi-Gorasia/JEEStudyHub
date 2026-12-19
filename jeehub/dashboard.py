@@ -16,7 +16,7 @@ from .review import inspect_upload, confirm, tick
 
 ROOT=Path(__file__).resolve().parent.parent
 WEB=ROOT/"web"
-ACTIONS={"notes":"notes","check":"cycle","packet":"plan","report":"review","collect":"collect","index":"index","rebuild":"rebuild"}
+ACTIONS={"notes":"notes","check":"cycle","packet":"plan","report":"review","collect":"collect","index":"index","rebuild":"rebuild","typeset":"typeset","typeset-queue":"typeset-queue"}
 
 def status():
     db=connect()
@@ -35,6 +35,7 @@ def status():
                 p["schedule"]=blocks(m["questions"])
                 p["version"]=m["pdf_sha256"]
                 p["count"]=len(m["questions"]);p["warnings"]=m.get("warnings",[])
+                p["quality"]=(Path(p["manifest"]).parent/"Quality.json").is_file()
                 p["subjects"]={s:sum(q["subject"]==s for q in m["questions"]) for s in ("Physics","Chemistry","Mathematics")}
             except (OSError,ValueError,KeyError):p["count"]=0
             p.pop("path",None);p.pop("manifest",None)
@@ -152,6 +153,21 @@ class Handler(BaseHTTPRequestHandler):
             if p=="/api/status":return self.send(200,status())
             if p in ("/","/app.js","/style.css","/sw.js","/manifest.webmanifest","/icon.svg"):
                 f=WEB/({"/":"index.html"}.get(p,p[1:]))
+            elif p=="/api/doctor":
+                from .doctor import run
+                return self.send(200,run())
+            elif p=="/api/typeset/list":
+                from .typeset import listing
+                return self.send(200,listing())
+            elif p=="/api/typeset/status":
+                from .typeset import queue_status
+                return self.send(200,queue_status())
+            elif p.startswith("/typeset-preview/"):
+                from .typeset import preview
+                return self.send(200,preview(p.split("/")[-1]),"application/pdf")
+            elif p.startswith("/quality/"):
+                day=date.fromisoformat(p.split("/")[-1]).isoformat()
+                f=DAILY/day/"Quality.json"
             elif p=="/api/notes":
                 from .notes import summaries
                 db=connect()
@@ -231,6 +247,30 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(body or b"{}")
             if url.path=="/api/action":return self.send(200,launch(data.get("action")))
             if url.path=="/api/ask":return self.send(200,ask(data.get("question")))
+            if url.path=="/api/typeset/review":
+                from .typeset import review
+                review(data.get("revision"),data.get("decision"),data.get("reviewed"))
+                return self.send(200,{"saved":True})
+            if url.path=="/api/typeset/edit":
+                from .typeset import edit
+                return self.send(200,{"revision":edit(data.get("revision"),data.get("spec"))})
+            if url.path=="/api/typeset/retry":
+                from .typeset import retry_failed
+                return self.send(200,{"queued":retry_failed()})
+            if url.path=="/api/typeset/apply":
+                day=date.fromisoformat(data.get("day","")).isoformat()
+                db=connect()
+                try:
+                    if not db.execute("SELECT 1 FROM packets WHERE day=?",(day,)).fetchone():
+                        raise ValueError("Packet not found")
+                    if db.execute("SELECT 1 FROM submissions WHERE day=?",(day,)).fetchone():
+                        raise ValueError("Packet already has a submission")
+                finally:db.close()
+                logs=HOME/"Logs";logs.mkdir(parents=True,exist_ok=True)
+                with (logs/"typeset-apply.log").open("ab") as f:
+                    proc=subprocess.Popen([sys.executable,"-m","jeehub","refresh-layout","--day",day],
+                        cwd=ROOT,stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
+                return self.send(200,{"started":True,"pid":proc.pid})
             if url.path=="/api/focus":
                 subject=data.get("subject")
                 if subject not in ("All subjects","Physics","Chemistry","Mathematics"):raise ValueError("Invalid subject")

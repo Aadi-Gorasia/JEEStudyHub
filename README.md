@@ -42,6 +42,17 @@ Open the HTTPS dashboard in Safari while the Mac is reachable. Use **Save offlin
 
 The timetable processes explicit Telegram reschedules and cancellations when a matching event can be identified. Ambiguous notices are shown for review. The dashboard summarizes teacher references and exposes timetable editing. Class notes are read page by page by the locally installed Ollama vision model `gemma4:12b-mlx`. Set `JEEHUB_VISION_MODEL` to another installed vision model if needed. Summaries are generated incrementally, link to the source page, and may contain transcription errors. The notes worker runs every 15 minutes and processes up to three pages per run.
 
+## Typesetting and local diagnostics
+
+The local typesetting worker drafts scanned questions with Ollama. Native text is reflowed when the source is unambiguous. Unverified scans and figures retain their original crops. In **Tools → Typesetting**, compare the draft with its source, edit it, approve or reject it, and apply approved revisions to an unsubmitted packet. The planner can apply ready revisions to tomorrow's packet once during the 23:30–23:59 IST window. Previous versions are retained.
+
+Each newly rendered packet has a Quality.json audit. The bounded math renderer supports fractions, roots and scripts without running TeX. Diagram primitives are drawn locally. See [RELEASE.md](RELEASE.md) for verification limits and commercial release gates.
+
+```sh
+.venv/bin/python -m jeehub doctor
+.venv/bin/python -m unittest discover -s tests -v
+```
+
 ## Operations
 
 ```sh

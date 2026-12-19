@@ -1,0 +1,41 @@
+"""Local readiness checks. No source documents leave the Mac."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import urllib.request
+
+from .store import HOME
+
+def run():
+    checks=[]
+    def add(name,state,detail):
+        checks.append({"name":name,"state":state,"detail":detail})
+    add("Python","ok" if sys.version_info>=(3,10) else "attention",sys.version.split()[0])
+    exe=shutil.which("tesseract")
+    add("OCR","ok" if exe else "attention", "Tesseract available" if exe else "Tesseract missing")
+    try:
+        from .typeset import validate_spec,figure_check
+        figure_check(validate_spec({"body":r"Evaluate [[\frac{x^{2}}{\sqrt{y}}]] for positive y."}))
+        add("PDF renderer","ok","Math and font round-trip passed")
+    except Exception as exc:add("PDF renderer","attention",str(exc)[:120])
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags",timeout=4) as r:
+            models={m["name"] for m in json.load(r)["models"]}
+        model=os.environ.get("JEEHUB_VISION_MODEL","gemma4:12b-mlx")
+        add("Local vision model","ok" if model in models else "attention",
+            "Configured model installed" if model in models else "Configured model missing")
+    except Exception:add("Local vision model","attention","Ollama is unavailable")
+    try:
+        free=shutil.disk_usage(HOME).free
+        add("Storage","ok" if free>=2*1024**3 else "attention",f"{free/1024**3:.1f} GB free")
+    except OSError:add("Storage","attention","Study directory unavailable")
+    try:
+        p=subprocess.run(["/bin/launchctl","list"],capture_output=True,text=True,timeout=5)
+        for name in ("dashboard","planner","collector","index","review","transfer","notes","typeset"):
+            label="com.aadigorasia.jeestudyhub."+name
+            add(name,"ok" if label in p.stdout.split() else "attention",
+                "Launch job registered" if label in p.stdout.split() else "Launch job missing")
+    except (OSError,subprocess.TimeoutExpired):add("Launch jobs","attention","Cannot inspect launchd")
+    return {"scope":"Local readiness checks only","checks":checks}

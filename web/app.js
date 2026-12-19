@@ -23,6 +23,7 @@ function selectTab(tab){
  for(let b of document.querySelectorAll('[data-tab]'))b.setAttribute('aria-selected',String(b.dataset.tab===tab));
  for(let p of document.querySelectorAll('[data-pane]'))p.hidden=p.dataset.pane!==tab;
  if(tab==='notes')loadNotes();
+ if(tab==='typeset')loadDrafts();
 }
 async function loadNotes(){
  const box=$('notesDetail');box.replaceChildren();
@@ -34,6 +35,45 @@ async function loadNotes(){
   }
  }catch(e){empty(box,'Full note history requires the Mac connection.')}
 }
+let draftRows=[];
+function selectedDraft(){return draftRows.find(r=>r.revision===$('draftSelect').value)}
+function showDraft(){
+ const d=selectedDraft();$('reviewed').checked=false;
+ $('draftPreview').hidden=!d;$('draftSpec').value=d?JSON.stringify(JSON.parse(d.spec),null,2):'';
+ $('draftInfo').textContent=d?`Question ${d.number} · source page ${d.page} · ${d.state}`:'No drafts yet.';
+ if(d)$('draftPreview').href='/typeset-preview/'+d.revision;
+ for(let id of ['saveDraft','approveDraft','rejectDraft'])$(id).disabled=!d||!online;
+}
+async function loadDrafts(){
+ if(!online){$('draftInfo').textContent='Connect to the Mac to review drafts.';return}
+ try{
+  const status=await req('/api/typeset/status');
+  $('typesetStatus').textContent=Object.entries(status.counts).map(([k,v])=>k+': '+v).join(' · ')||'Queue empty';
+  if(status.failures.length)$('typesetStatus').textContent+=' · '+status.failures[0].error;
+  $('retryTypeset').disabled=!status.counts.failed;
+  draftRows=await req('/api/typeset/list');$('draftSelect').replaceChildren();
+  for(let d of draftRows){let o=el('option','',`Q${d.number} · p.${d.page} · ${d.state}`);o.value=d.revision;$('draftSelect').append(o)}
+  $('applyDay').replaceChildren();
+  for(let p of state?.packets||[])if(!p.submission){let o=el('option','',p.day);o.value=p.day;$('applyDay').append(o)}
+  showDraft();
+ }catch(e){notice(e.message)}
+}
+$('draftSelect').onchange=showDraft;
+$('reloadTypeset').onclick=loadDrafts;
+$('retryTypeset').onclick=async()=>{try{await req('/api/typeset/retry',{});await loadDrafts();notice('Failed reads queued.')}catch(e){notice(e.message)}};
+$('saveDraft').onclick=async()=>{let d=selectedDraft();if(!d)return;try{
+ let r=await req('/api/typeset/edit',{revision:d.revision,spec:JSON.parse($('draftSpec').value)});
+ await loadDrafts();$('draftSelect').value=r.revision;showDraft();notice('New draft saved. Open its comparison PDF.');
+ }catch(e){notice(e.message)}};
+async function decide(decision){
+ let d=selectedDraft();if(!d||!$('reviewed').checked)return notice('Compare the PDF and confirm first.');
+ try{await req('/api/typeset/review',{revision:d.revision,decision,reviewed:true});await loadDrafts();notice('Review saved.')}catch(e){notice(e.message)}
+}
+$('approveDraft').onclick=()=>decide('approved');$('rejectDraft').onclick=()=>decide('rejected');
+$('applyDrafts').onclick=async()=>{
+ let day=$('applyDay').value;if(!day||!confirm('Rebuild this packet with approved drafts? Previous versions are retained.'))return;
+ try{await req('/api/typeset/apply',{day});notice('Rebuilding packet. Check System for progress.');setTimeout(refresh,3000)}catch(e){notice(e.message)}
+};
 $('openTools').onclick=()=>openTool();
 $('closeTools').onclick=()=>$('tools').close();
 document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>openTool(b.dataset.tool));
@@ -69,6 +109,7 @@ function show(s){
  for(let [id,route] of [['openPacket','packet'],['openAnswers','answers'],['openSources','sources']]){
    $(id).hidden=!p;if(p)$(id).href='/'+route+'/'+p.day;
  }
+ $('openQuality').hidden=!p?.quality;if(p?.quality)$('openQuality').href='/quality/'+p.day;
  $('schedule').replaceChildren();
  if(p?.schedule){
    for(let b of p.schedule.blocks)$('schedule').append(el('div','',`${b.start}–${b.end} · ${b.subject} · ${b.count} Q · ${b.minutes}m`));
@@ -132,6 +173,12 @@ function editEvent(e={}){
 $('addEvent').onclick=()=>{$('tools').close();editEvent()};
 $('cancelEvent').onclick=()=>$('eventDialog').close();
 $('eventForm').onsubmit=async e=>{e.preventDefault();try{await req('/api/event',{id:$('eventId').value||null,day:$('eventDate').value,kind:$('eventKind').value,subject:$('eventSubject').value,topic:$('eventTopic').value,start:$('eventStart').value,end:$('eventEnd').value});$('eventDialog').close();notice('Timetable saved.');refresh()}catch(e){notice(e.message)}};
+$('runDoctor').onclick=async()=>{
+ const box=$('doctorResults');box.replaceChildren();empty(box,'Checking this Mac…');
+ try{let r=await req('/api/doctor');box.replaceChildren();
+ for(let c of r.checks)item(box,c.name+' · '+c.state,c.detail);
+ }catch(e){box.replaceChildren();empty(box,e.message)}
+};
 $('materialSearch').onsubmit=async e=>{e.preventDefault();try{
  let rows=await req('/api/materials?q='+encodeURIComponent($('materialQuery').value));$('materials').replaceChildren();
  for(let r of rows)item($('materials'),r.title,[r.subject,r.kind,r.chapter,r.state].filter(Boolean).join(' · '));

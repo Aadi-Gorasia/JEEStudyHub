@@ -99,7 +99,9 @@ def write(day,questions):
           "source_label":q.get("source_label") or q["kind"],"file":q["path"],
           "source_page":q["page"],"source_question":q["number"],"crop":json.loads(q["box"]),
           "minutes":q.get("minutes",estimate(q)["minutes"]),"sha256":q["doc"],
-          "question_text":q.get("text","")})
+          "question_text":q.get("text",""),
+          "render_mode":(q.get("typeset") or {}).get("mode","original"),
+          "typeset_revision":(q.get("typeset") or {}).get("revision")})
     atomic(folder/"Sources.json",json.dumps(entries,ensure_ascii=False,indent=2).encode())
     out=io.StringIO();writer=csv.DictWriter(out,fieldnames=list(entries[0]) if entries else [])
     writer.writeheader();writer.writerows(entries);atomic(folder/"Sources.csv",out.getvalue().encode("utf-8"))

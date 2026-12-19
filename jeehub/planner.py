@@ -211,13 +211,17 @@ def build(day=None):
                 if sha(path)!=h:raise RuntimeError("Source changed during planning: "+Path(path).name)
             from .sources import annotate, write as write_sources
             questions=annotate(questions)
+            from .typeset import prepare
+            questions=prepare(questions)
             from .render import render, layout
             DAILY.mkdir(parents=True,exist_ok=True)
             dest=DAILY/day.isoformat()
             if dest.exists():raise RuntimeError("A packet folder already exists and needs inspection")
             with tempfile.TemporaryDirectory(dir=DAILY) as tmp:
                 stage=Path(tmp)/"packet";stage.mkdir()
-                render(stage/"Packet.pdf",day,questions,events)
+                from .typeset import render_verified
+                questions,audit=render_verified(stage/"Packet.pdf",day,questions,events)
+                atomic(stage/"Quality.json",json.dumps(audit,ensure_ascii=False,indent=2).encode())
                 m={"day":day.isoformat(),"created":now().isoformat(),"focus":focus,"input_signature":signature,
                    "pdf_sha256":sha(stage/"Packet.pdf"),"questions":questions,"layout":layout(questions),
                    "warnings":fallback_warnings+[f'{s}: only {sum(q["subject"]==s and q["kind"]=="dpp" for q in questions)} verified DPP questions selected'
@@ -274,6 +278,11 @@ def tick():
             except Exception as exc:
                 job(db,"planner","attention",f"{day}: {exc}")
                 results.append({"state":"pending","day":str(day),"reason":str(exc)})
+        try:
+            from .typeset import apply_nightly
+            apply_nightly()
+        except (OSError,ValueError,RuntimeError) as exc:
+            job(db,"typeset","attention","Nightly layout retained: "+str(exc)[:150])
         return results
     finally:db.close()
 
@@ -321,13 +330,17 @@ def refresh_layout(day):
                 raise ValueError("A submission already exists")
             folder=DAILY/day
             manifest=json.loads((folder/"manifest.json").read_text())
-            questions=annotate(manifest["questions"])
+            questions=manifest["questions"]
+            from .typeset import prepare
+            questions=prepare(questions)
             events,_,_=context(db,date.fromisoformat(day))
             archive=HOME/"Superseded"/("repack-"+day+"-"+now().strftime("%Y%m%d-%H%M%S-%f"))
             archive.parent.mkdir(parents=True,exist_ok=True)
             with tempfile.TemporaryDirectory(dir=DAILY) as tmp:
                 stage=Path(tmp)/"packet";stage.mkdir()
-                render(stage/"Packet.pdf",date.fromisoformat(day),questions,events)
+                from .typeset import render_verified
+                questions,audit=render_verified(stage/"Packet.pdf",date.fromisoformat(day),questions,events)
+                atomic(stage/"Quality.json",json.dumps(audit,ensure_ascii=False,indent=2).encode())
                 manifest.update(questions=questions,layout=layout(questions),pdf_sha256=sha(stage/"Packet.pdf"))
                 atomic(stage/"manifest.json",json.dumps(manifest,ensure_ascii=False,indent=2).encode())
                 os.rename(folder,archive)

@@ -38,6 +38,16 @@ def dimensions(path,page):
         return r.width,r.height
 
 def card(q):
+    from .typeset import checked_spec, measure, Unsafe
+    spec=checked_spec(q)
+    if spec:
+        try:
+            _,_,_,h=measure(spec,270)
+            if not spec.get("diagram") and h<=300:
+                return False,270,h,min(740,max(115,40+h+q.get("working",estimate(q)["working"])))
+        except Unsafe:pass
+        _,_,_,h=measure(spec,551)
+        return True,551,h,min(740,max(115,40+h+q.get("working",estimate(q)["working"])))
     b=json.loads(q["box"]);sw,sh=dimensions(q["path"],q["page"])
     cw=max(1,(b[2]-b[0])*sw);ch=max(1,(b[3]-b[1])*sh)
     wide=(b[2]-b[0])>.70 or ch/cw>1.65
@@ -102,6 +112,11 @@ def render(path,day,questions,events):
             text(page,x+8,y+13,f'{q["subject"]}  |  Q{i}',9,INK,"hebo")
             label=q.get("source_label") or q["kind"]
             text(page,x+8,y+25,f'{label[:30]} | p.{q["page"]} Q{q["number"]} | {q.get("minutes",estimate(q)["minutes"]):g}m',8,TEAL)
+            from .typeset import checked_spec,draw_spec
+            spec=checked_spec(q)
+            if spec:
+                draw_spec(page,fitz.Rect(x,y+33,x+w,y+33+p["image_height"]+8),spec)
+                continue
             if q["path"] not in opened:opened[q["path"]]=fitz.open(q["path"])
             src=opened[q["path"]][q["page"]-1];b=json.loads(q["box"]);r=src.rect
             clip=fitz.Rect(b[0]*r.width,b[1]*r.height,b[2]*r.width,b[3]*r.height)

@@ -6,12 +6,15 @@ from .store import connect, job, lock, now
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("command",choices=["init","index","collect","plan","review","cycle","serve","status","rebuild","transfer","notes","refresh-layout"])
+    p.add_argument("command",choices=["init","index","collect","plan","review","cycle","serve","status","rebuild","transfer","notes","refresh-layout","typeset","typeset-queue","doctor"])
     p.add_argument("--manual",action="store_true")
     p.add_argument("--day")
     p.add_argument("--host",default="127.0.0.1")
     p.add_argument("--port",type=int,default=8765)
     a=p.parse_args()
+    if a.command=="doctor":
+        from .doctor import run
+        return print(json.dumps(run(),indent=2))
     if a.command=="serve":
         from .dashboard import serve
         return serve(a.host,a.port)
@@ -59,6 +62,12 @@ def main():
         elif a.command=="refresh-layout":
             from .planner import refresh_layout
             print(refresh_layout(a.day or str(now().date()+timedelta(days=1))))
+        elif a.command=="typeset":
+            from .typeset import tick
+            print(tick())
+        elif a.command=="typeset-queue":
+            from .typeset import enqueue_existing
+            print(enqueue_existing())
         elif a.command=="notes":
             from .notes import tick
             print(tick())

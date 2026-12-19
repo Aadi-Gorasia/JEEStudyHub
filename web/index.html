@@ -11,7 +11,7 @@
 <div class="deskgrid">
 <section class="panel packet"><div class="panelhead"><div><p class="eyebrow">DAILY PACKET</p><h2 id="packetTitle">Checking</h2></div><span id="packetBadge" class="badge"></span></div>
 <p id="packetMeta" class="muted"></p><div id="breakdown" class="chips"></div>
-<div class="packetlinks"><a id="openPacket" class="primary" hidden>Open packet ↗</a><a id="openAnswers" class="quiet" hidden>Answers</a><a id="openSources" class="quiet" hidden>Sources</a></div>
+<div class="packetlinks"><a id="openPacket" class="primary" hidden>Open packet ↗</a><a id="openAnswers" class="quiet" hidden>Answers</a><a id="openSources" class="quiet" hidden>Sources</a><a id="openQuality" class="quiet" hidden>Quality</a></div>
 <div id="schedule" class="compact"></div></section>
 <section class="panel"><div class="panelhead"><div><p class="eyebrow">TEACHER WORK</p><h2>Homework brief</h2></div><button class="iconbtn" data-tool="homework" aria-label="Homework details">↗</button></div><div id="homework" class="scrollbody"></div><p id="backlog" class="footnote"></p></section>
 <section class="panel"><div class="panelhead"><div><p class="eyebrow">CLASS NOTES</p><h2>Recent summaries</h2></div><button class="iconbtn" data-tool="notes" aria-label="Class notes">↗</button></div><div id="noteSummaries" class="scrollbody"></div></section>
@@ -20,16 +20,29 @@
 <div id="notice" role="status" hidden></div>
 </main>
 <dialog id="tools"><div class="dialoghead"><div><p class="eyebrow">WORKSPACE</p><h2>Study tools</h2></div><button id="closeTools" class="iconbtn" aria-label="Close">×</button></div>
-<nav id="toolTabs"><button data-tab="homework">Homework</button><button data-tab="notes">Notes</button><button data-tab="planning">Planning</button><button data-tab="review">Review</button><button data-tab="system">System</button><button data-tab="assistant">Ask</button></nav>
+<nav id="toolTabs"><button data-tab="homework">Homework</button><button data-tab="notes">Notes</button><button data-tab="typeset">Typesetting</button><button data-tab="planning">Planning</button><button data-tab="review">Review</button><button data-tab="system">System</button><button data-tab="assistant">Ask</button></nav>
 <div class="toolbody">
 <section data-pane="homework"><h2>Homework brief</h2><div id="homeworkDetail"></div><h2>Upcoming tests</h2><div id="tests"></div><h2>Schedule changes</h2><div id="noticeDetails"></div></section>
 <section data-pane="notes" hidden><h2>Class notes</h2><div id="notesDetail"></div><button data-action="notes" class="quiet">Summarize next notes</button></section>
+<section data-pane="typeset" hidden><h2>Typesetting review</h2>
+<p class="muted">Compare every sign, option and figure with the source before approving. Unverified questions retain the original.</p>
+<div class="panelactions"><button data-action="typeset-queue" class="quiet">Queue recent packets</button><button data-action="typeset" class="quiet">Run local reader</button><button id="reloadTypeset" class="quiet">Refresh drafts</button></div>
+<div id="typesetStatus" class="muted"></div><button id="retryTypeset" class="quiet">Retry failed reads</button>
+<label>Draft <select id="draftSelect"></select></label>
+<div id="draftInfo" class="muted"></div><a id="draftPreview" class="quiet" target="_blank" rel="noopener" hidden>Compare PDF ↗</a>
+<label>Draft JSON <textarea id="draftSpec" rows="7" spellcheck="false"></textarea></label>
+<button id="saveDraft" class="quiet">Save as new draft</button>
+<label class="reviewcheck"><input type="checkbox" id="reviewed"> I compared this exact draft with the original.</label>
+<div class="panelactions"><button id="approveDraft" class="primary">Approve</button><button id="rejectDraft" class="quiet">Reject</button></div>
+<h2>Apply approved drafts</h2><p class="muted">Rebuilds the layout of an unsubmitted packet and keeps its previous version.</p>
+<label>Packet <select id="applyDay"></select></label><button id="applyDrafts" class="quiet">Apply to packet</button></section>
 <section data-pane="planning" hidden><h2>Packet focus</h2><form id="focusForm"><select id="focus"><option>All subjects</option><option>Physics</option><option>Chemistry</option><option>Mathematics</option></select><button class="primary">Save focus</button></form><div class="panelactions"><button data-action="packet" class="quiet">Run planner</button><button data-action="rebuild" class="quiet">Rebuild tomorrow</button><button id="addEvent" class="quiet">Add class or test</button></div></section>
 <section data-pane="review" hidden><h2>Review work</h2><form id="uploadForm"><select id="uploadDay" required></select><input id="file" type="file" accept="application/pdf" required><button class="primary">Upload</button></form>
 <form id="confirmForm"><select id="confirmDay"></select><button class="quiet">Mark complete</button></form>
 <h2>Mark answers</h2><form id="markForm"><select id="markDay"></select><button type="button" id="loadMarks" class="quiet">Load</button><button class="primary">Save results</button></form><div id="marks" class="marks"></div>
 <h2>Reports</h2><div id="reports"></div><button data-action="report" class="quiet">Generate report</button></section>
 <section data-pane="system" hidden><h2>Workflow status</h2><div id="jobDetail"></div><p id="index" class="muted"></p><div class="panelactions"><button data-action="collect" class="quiet">Check Telegram</button><button data-action="index" class="quiet">Index files</button></div>
+<button id="runDoctor" class="quiet">Run local diagnostics</button><div id="doctorResults"></div>
 <h2>Find material</h2><form id="materialSearch"><input id="materialQuery" placeholder="Search titles"><button class="quiet">Search</button></form><div id="materials"></div></section>
 <section data-pane="assistant" hidden><h2>Ask local Ollama</h2><form id="askForm"><input id="question" placeholder="Ask about your study plan" maxlength="1000" required><button class="primary">Ask</button></form><div id="answer" class="answer" hidden></div></section>
 </div></dialog>

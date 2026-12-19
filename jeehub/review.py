@@ -24,11 +24,18 @@ def inspect_upload(day, data):
     def score(folder,edited):
         with pymupdf.open(folder/"Packet.pdf") as src:
             if len(src)!=len(edited):return float("inf")
-            a=src[0].get_pixmap(matrix=pymupdf.Matrix(.3,.3),alpha=False).samples
-            b=edited[0].get_pixmap(matrix=pymupdf.Matrix(.3,.3),alpha=False).samples
-            return sum(abs(x-y) for x,y in zip(a,b))/max(1,len(a)) if len(a)==len(b) else float("inf")
+            total=0;size=0
+            for i in range(len(src)):
+                a=src[i].get_pixmap(matrix=pymupdf.Matrix(.2,.2),alpha=False).samples
+                b=edited[i].get_pixmap(matrix=pymupdf.Matrix(.2,.2),alpha=False).samples
+                if len(a)!=len(b):return float("inf")
+                total+=sum(abs(x-y) for x,y in zip(a,b));size+=len(a)
+            return total/max(1,size)
     with pymupdf.open(stream=data,filetype="pdf") as edited:
-        base=min(candidates,key=lambda folder:score(folder,edited))
+        ranked=sorted((score(folder,edited),str(folder),folder) for folder in candidates)
+        if not ranked or ranked[0][0]>30:
+            raise ValueError("Upload does not match a known packet version")
+        base=ranked[0][2]
         if base!=DAILY/day:manifest=json.loads((base/"manifest.json").read_text())
     with pymupdf.open(stream=data,filetype="pdf") as edited, pymupdf.open(base/"Packet.pdf") as original:
         if len(edited)!=len(original):raise ValueError("Page count differs from the original packet")
