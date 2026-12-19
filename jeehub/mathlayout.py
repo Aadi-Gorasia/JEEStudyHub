@@ -1,8 +1,8 @@
 """Small, bounded math typesetter. No TeX execution or external programs."""
 import re
 import pymupdf as pdf
+from .typography import QUESTION_FONT as FONT
 
-FONT=pdf.Font("helv")
 COMMANDS={
  "alpha":"α","beta":"β","gamma":"γ","delta":"δ","epsilon":"ε","theta":"θ",
  "lambda":"λ","mu":"μ","nu":"ν","rho":"ρ","sigma":"σ","tau":"τ","phi":"φ",

@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 import pymupdf
 from .store import HOME, atomic, connect
+from .typography import pdf_text
 
 def key_name(name):
     text=Path(name).stem.lower()
@@ -32,12 +33,12 @@ def make(day,questions):
             if (i-1)%20==0:
                 page=out.new_page(width=595,height=842)
                 page.draw_rect(pymupdf.Rect(0,0,595,95),fill=(.07,.13,.20),color=(.07,.13,.20))
-                page.insert_text((35,38),"JEE STUDY HUB  /  ANSWERS",fontsize=11,color=(.65,.9,.84))
-                page.insert_text((35,73),str(day),fontsize=20,color=(1,1,1))
+                pdf_text(page,(35,38),"JEE STUDY HUB  /  ANSWERS",fontsize=11,color=(.65,.9,.84))
+                pdf_text(page,(35,73),str(day),fontsize=20,color=(1,1,1))
             y=125+((i-1)%20)*31
             clean=lambda t:str(t).encode("latin-1","replace").decode("latin-1")
-            page.insert_text((35,y),clean(f"Q{i}  |  {q['subject']}  |  {answer}")[:95],fontsize=10)
-            page.insert_text((35,y+12),clean(f"{Path(q['path']).name} / p. {q['page']}, source Q{q['number']}")[:90],
+            pdf_text(page,(35,y),clean(f"Q{i}  |  {q['subject']}  |  {answer}")[:95],fontsize=10)
+            pdf_text(page,(35,y+12),clean(f"{Path(q['path']).name} / p. {q['page']}, source Q{q['number']}")[:90],
                              fontsize=8,color=(.35,.4,.4))
         # Embed only verified original key pages, preserving mathematical notation.
         embedded=set()

@@ -7,13 +7,14 @@ import sys
 import urllib.request
 
 from .store import HOME
+from .ocr import tesseract_path
 
 def run():
     checks=[]
     def add(name,state,detail):
         checks.append({"name":name,"state":state,"detail":detail})
     add("Python","ok" if sys.version_info>=(3,10) else "attention",sys.version.split()[0])
-    exe=shutil.which("tesseract")
+    exe=tesseract_path()
     add("OCR","ok" if exe else "attention", "Tesseract available" if exe else "Tesseract missing")
     try:
         from .typeset import validate_spec,figure_check

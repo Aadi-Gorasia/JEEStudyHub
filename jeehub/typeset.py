@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pymupdf as pdf
 from .store import connect, job, lock, now, sha
+from .typography import QUESTION_FONT as FONT, pdf_text
 
 VERSION = 1
 MAX_BODY = 1800
-FONT = pdf.Font("helv")
 # Keep mathematical symbols distinct. Never fold signs, case, or Unicode.
 CHARS = set(chr(i) for i in range(32, 127)) | set(
     "αβγδεζηθικλμνξοπρστυφχψωΓΔΘΛΞΠΣΦΨΩ"
@@ -217,7 +217,7 @@ def line_metrics(line,size):
     return a,d,max(size*1.55,a+d+3)
 
 def measure(spec,width):
-    size=10 if width>=400 else 9
+    size=11 if width>=400 else 10
     lines=wrap(spec["body"],width-20,size)
     diagram_h=min(145,(width-20)*.58) if spec.get("diagram") else 0
     height=sum(line_metrics(line,size)[2] for line in lines)
@@ -346,7 +346,8 @@ def corroborate(row,spec):
         return False
     if re.search(r"\b(?:equation|figure|diagram|graph|shown|above|below|expression|formula|calculate|value)\b",body,re.I):
         return False
-    exe=shutil.which("tesseract")
+    from .ocr import tesseract_path
+    exe=tesseract_path()
     if not exe:return False
     doc,page,rect=source_page(row)
     try:
@@ -459,12 +460,12 @@ def preview(rev):
         try:
             out=pdf.open()
             p=out.new_page(width=595,height=842)
-            p.insert_text((30,35),"TYPESET DRAFT - compare with source on page 2",fontsize=12)
+            pdf_text(p,(30,35),"TYPESET DRAFT - compare with source on page 2",fontsize=12)
             _,_,_,h=measure(spec,535)
             if h>760:raise Unsafe("Preview exceeds page")
             draw_spec(p,pdf.Rect(30,60,565,60+h+15),spec)
             p=out.new_page(width=595,height=842)
-            p.insert_text((30,35),f"ORIGINAL - source page {row['page']}, question {row['number']}",fontsize=12)
+            pdf_text(p,(30,35),f"ORIGINAL - source page {row['page']}, question {row['number']}",fontsize=12)
             scale=min(535/clip.width,760/clip.height)
             target=pdf.Rect(30,55,30+clip.width*scale,55+clip.height*scale)
             p.show_pdf_page(target,src,row["page"]-1,clip=clip)
@@ -510,10 +511,13 @@ def quality(path,questions):
     modes=Counter();items=[]
     with pdf.open(path) as doc:
         extracted=canonical(" ".join(p.get_text() for p in doc))
+        fonts={font[3] for page in doc for font in page.get_fonts()}
         for q in questions:
             t=q.get("typeset") or {};spec=checked_spec(q)
             mode=t.get("mode","original") if spec else "original"
             if spec:
+                if not any("Fira Sans Condensed Light" in name for name in fonts):
+                    raise Unsafe("Typeset question font is missing")
                 from .mathlayout import visible
                 if re.sub(r"\s+","",visible(spec["body"])) not in re.sub(r"\s+","",extracted):
                     raise Unsafe("Typeset text missing from rendered PDF")
@@ -523,6 +527,7 @@ def quality(path,questions):
                           "reason":t.get("reason") if mode=="original" else None})
         pages=len(doc)
     return {"version":VERSION,"pdf_sha256":sha(path),"pages":pages,"counts":dict(modes),
+            "question_font":"Fira Sans Condensed Light" if any(x["mode"]!="original" for x in items) else None,
             "scope":"Native text round-trip, OCR agreement or reviewed draft; original crops are not certified.",
             "questions":items}
 

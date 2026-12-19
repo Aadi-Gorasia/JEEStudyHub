@@ -1,5 +1,6 @@
 import test_env
 import json
+import os
 import tempfile
 import unittest
 from datetime import date
@@ -40,7 +41,10 @@ class TypesetTests(unittest.TestCase):
         target=self.root/"packet.pdf"
         qs,audit=typeset.render_verified(target,date(2030,1,1),[q],[])
         self.assertEqual(audit["counts"],{"native":1})
-        with pdf.open(target) as d:self.assertIn("Which of these",d[1].get_text())
+        with pdf.open(target) as d:
+            self.assertIn("Which of these",d[1].get_text())
+            self.assertTrue(any("Fira Sans Condensed Light" in f[3] for f in d[1].get_fonts()))
+        self.assertEqual(audit["question_font"],"Fira Sans Condensed Light")
 
     def test_scanned_source_never_uses_unreviewed_draft(self):
         q=self.source(scan=True)
@@ -82,6 +86,22 @@ class TypesetTests(unittest.TestCase):
         self.assertEqual(typeset.queue_status()["counts"]["failed"],1)
         self.assertEqual(typeset.retry_failed(),1)
         self.assertEqual(typeset.queue_status()["counts"]["queued"],1)
+
+    def test_local_ocr_corroboration_with_launchd_path(self):
+        from jeehub.ocr import tesseract_path
+        if not tesseract_path():self.skipTest("Tesseract unavailable")
+        path=self.root/"ocr.pdf"
+        with pdf.open() as src:
+            page=src.new_page(width=500,height=140)
+            page.insert_text((30,55),"The temperature is constant.",fontsize=20)
+            pix=page.get_pixmap(matrix=pdf.Matrix(2,2))
+            with pdf.open() as scan:
+                pg=scan.new_page(width=500,height=140)
+                pg.insert_image(pg.rect,pixmap=pix);scan.save(path)
+        row={"path":str(path),"doc":sha(path),"page":1,"number":1,"box":"[0,0,1,1]"}
+        with patch.dict(os.environ,{"PATH":"/usr/bin:/bin:/usr/sbin:/sbin"}):
+            self.assertTrue(typeset.corroborate(row,{"body":"The temperature is constant.","diagram":None}))
+            self.assertFalse(typeset.corroborate(row,{"body":"The temperature is variable.","diagram":None}))
 
     def test_reviewed_math_and_diagram_render_in_packet(self):
         q=self.source(scan=True);typeset.prepare([q])

@@ -113,7 +113,8 @@ def report(db,start,end,period):
     out=pymupdf.open()
     page=out.new_page(width=595,height=842)
     def write(y,t,size=11,color=(.13,.19,.23)):
-        page.insert_text((42,y),t.encode("latin-1","replace").decode("latin-1"),fontsize=size,color=color)
+        from .typography import pdf_text
+        pdf_text(page,(42,y),t,fontsize=size,color=color)
     page.draw_rect(pymupdf.Rect(0,0,595,105),fill=(.07,.13,.20),color=(.07,.13,.20))
     write(40,"JEE STUDY HUB  /  REVIEW",11,(.65,.90,.84))
     write(76,"Weekly report" if period.startswith("week") else "Daily report",22,(1,1,1))

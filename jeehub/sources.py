@@ -113,20 +113,21 @@ def write(day,questions):
         dns=status["Self"]["DNSName"].rstrip(".")
         if re.fullmatch(r"[a-zA-Z0-9.-]+\.ts\.net",dns):base="https://"+dns
     except (OSError,TypeError,KeyError,ValueError,subprocess.SubprocessError):pass
+    from .typography import pdf_text
     pdf=pymupdf.open()
     for i,e in enumerate(entries):
         if i%10==0:
             p=pdf.new_page(width=595,height=842)
             p.draw_rect(pymupdf.Rect(0,0,595,82),fill=(.08,.16,.17),color=(.08,.16,.17))
-            p.insert_text((30,35),"STUDY HUB / SOURCE INDEX",fontsize=12,color=(.72,.9,.83))
-            p.insert_text((30,62),str(day),fontsize=19,color=(1,1,1))
+            pdf_text(p,(30,35),"STUDY HUB / SOURCE INDEX",fontsize=12,color=(.72,.9,.83))
+            pdf_text(p,(30,62),str(day),fontsize=19,color=(1,1,1))
         y=110+(i%10)*70
         clean=lambda s:str(s).encode("latin-1","replace").decode("latin-1")
-        p.insert_text((30,y),clean(f'Q{e["packet_question"]}  |  {e["subject"]}  |  {e["source_label"]}')[:90],fontsize=11)
-        p.insert_text((30,y+15),clean(Path(e["file"]).name)[:90],fontsize=9)
-        p.insert_text((30,y+29),clean(f'Source page {e["source_page"]}, question {e["source_question"]}  |  {e["minutes"]} min estimate')[:90],fontsize=9)
+        pdf_text(p,(30,y),clean(f'Q{e["packet_question"]}  |  {e["subject"]}  |  {e["source_label"]}')[:90],fontsize=11)
+        pdf_text(p,(30,y+15),clean(Path(e["file"]).name)[:90],fontsize=9)
+        pdf_text(p,(30,y+29),clean(f'Source page {e["source_page"]}, question {e["source_question"]}  |  {e["minutes"]} min estimate')[:90],fontsize=9)
         snippet=" ".join(e["question_text"].split())[:95]
-        p.insert_text((30,y+43),clean(snippet),fontsize=8,color=(.3,.4,.4))
+        pdf_text(p,(30,y+43),clean(snippet),fontsize=8,color=(.3,.4,.4))
         if base:
             p.insert_link({"kind":pymupdf.LINK_URI,"from":pymupdf.Rect(28,y-12,560,y+47),
                            "uri":f'{base}/source/{day}/{i+1}#page={e["source_page"]}'})

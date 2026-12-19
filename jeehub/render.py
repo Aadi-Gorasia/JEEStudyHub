@@ -1,18 +1,15 @@
 """Variable-height question cards on a full-page dotted writing grid."""
 import json
 from functools import lru_cache
-from pathlib import Path
 import pymupdf as fitz
 from .sources import estimate
+from .typography import pdf_text
 
 NAVY=(.07,.13,.20); TEAL=(.05,.49,.45); INK=(.12,.18,.23); MUTED=(.36,.41,.41)
 LINE=(.78,.83,.82); PAPER=(.97,.98,.97); DOT=(.81,.86,.84)
-FONTS=Path(__file__).resolve().parent.parent/"web"/"fonts"
 def text(page,x,y,s,size=10,color=INK,font="helv"):
     weight="Medium" if font=="hebo" else "Regular"
-    name="Study"+weight
-    page.insert_font(fontname=name,fontfile=str(FONTS/("FiraSansCondensed-"+weight+".ttf")))
-    page.insert_text((x,y),str(s),fontsize=size,fontname=name,color=color)
+    pdf_text(page,(x,y),s,fontsize=size,color=color,weight=weight)
 
 @lru_cache(maxsize=1)
 def grid_png():
