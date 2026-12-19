@@ -34,9 +34,14 @@ def main():
             with lock("index"):
                 db=connect()
                 try:
+                    job(db,"index","running","Checking local sources")
+                    from .library import discover_library, resolve_unclassified, repair_title_metadata
                     added=discover(db)
-                    n=run_index(db,120)
-                    job(db,"index","ok",f"Indexed {n} pages, {added} new modules")
+                    library_added=discover_library(db)
+                    repair_title_metadata(db)
+                    resolved=resolve_unclassified(db)
+                    n=run_index(db,30)
+                    job(db,"index","ok",f"Indexed {n} pages, {added} modules and {library_added} library files")
                     print(n)
                 finally:db.close()
         elif a.command=="collect":
@@ -55,7 +60,7 @@ def main():
             from .review import tick
             print(tick(force=a.manual))
     except Exception as exc:
-        db=connect();job(db,a.command,"attention",str(exc)[:400]);db.close()
+        db=connect();job(db,"collector" if a.command=="collect" else a.command,"attention",f"{type(exc).__name__}: {exc}"[:400]);db.close()
         traceback.print_exc()
         raise SystemExit(1)
 if __name__=="__main__":main()

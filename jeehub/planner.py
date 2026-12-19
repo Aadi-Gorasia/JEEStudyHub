@@ -36,7 +36,7 @@ def input_signature(db,day):
     refs=references(db,day)
     docs=[tuple(r) for r in db.execute("""SELECT hash,kind,subject,sent FROM documents
        WHERE kind IN ('dpp','practice','module') AND subject IS NOT NULL
-       ORDER BY COALESCE(sent,'') DESC,hash LIMIT 40""")]
+       ORDER BY hash""")]
     from .store import setting
     payload=[events,homework,refs,docs,setting(db,"focus:"+str(day),"All subjects")]
     return hashlib.sha256(json.dumps(payload,sort_keys=True,default=str).encode()).hexdigest()
@@ -51,6 +51,9 @@ def recover(db):
             db.execute("INSERT OR IGNORE INTO packets VALUES(?,?,?,?)",
                        (m["day"],str(pdf),str(manifest),m["created"]))
             for q in m["questions"]:
+                if q.get("text"):
+                    db.execute("UPDATE questions SET text=? WHERE id=?",
+                               (q["text"],q["id"]))
                 db.execute("INSERT OR IGNORE INTO assigned VALUES(?,?,?)",
                            (q["id"],q.get("fingerprint",""),m["day"]))
         except (OSError,ValueError,KeyError):continue
@@ -66,7 +69,9 @@ def select(db, day, subject, tests, homework, needed=20, override=None):
     chapter=override or (exam[0] if exam_selected else None) or (revision if day.weekday()%3==1 else None) or homework.get(subject) or revision or (exam[0] if exam else None)
     related={"Surface Tension":{"Fluids"},"Viscosity":{"Fluids"}}
     if chapter:
+        from .library import index_target
         from .indexer import hydrate_chapter
+        index_target(db,chapter,subject,max_pages=24)
         hydrate_chapter(db,chapter,subject,goal=needed+15,max_pages=180)
         for related_chapter in related.get(chapter,set()):
             hydrate_chapter(db,related_chapter,subject,goal=needed*2,max_pages=100)
@@ -75,6 +80,8 @@ def select(db, day, subject, tests, homework, needed=20, override=None):
         WHERE d.subject=? AND d.state IN ('ready','indexing') AND a.question IS NULL
         AND NOT EXISTS (SELECT 1 FROM assigned f WHERE f.fingerprint=q.fingerprint AND q.fingerprint<>'')
         ORDER BY d.sent DESC,q.page,q.number""",(subject,)).fetchall()
+    from .history import issued_texts, repeated, words
+    previous=issued_texts(db,subject)
     picked=[]; ids=set(); fps=set()
     def add(r,reason):
         if r["id"] in ids or (r["fingerprint"] and r["fingerprint"] in fps):return False
@@ -89,9 +96,11 @@ def select(db, day, subject, tests, homework, needed=20, override=None):
             verified["chapter"]=detected
             if detected!=chapter:reason="Related chapter practice"
         fp=verified["fingerprint"]
+        if repeated(verified["text"],previous):return False
         if fp and (fp in fps or db.execute("SELECT 1 FROM assigned WHERE fingerprint=?",(fp,)).fetchone()):return False
         ids.add(r["id"])
         if fp:fps.add(fp)
+        previous.append(words(verified["text"]))
         picked.append({**verified,"reason":reason})
         return True
     exact=[r for r in rows if chapter and (r["chapter"] or "").casefold()==chapter.casefold()]
@@ -101,13 +110,20 @@ def select(db, day, subject, tests, homework, needed=20, override=None):
         for r in exact:
             if len(picked)>=needed//2:break
             if matches(r,hw):add(r,"Referenced homework")
-    # Reserve half for available chapter practice, then use referenced module work.
+    # Prefer actual DPPs, while retaining explicitly referenced homework.
+    for r in exact:
+        if sum(q["kind"]=="dpp" for q in picked)>=needed//2:break
+        if r["kind"]=="dpp":add(r,"Chapter DPP")
+    for r in rows:
+        if sum(q["kind"]=="dpp" for q in picked)>=needed//2:break
+        if r["kind"]=="dpp" and r["chapter"] in related.get(chapter,set()):
+            add(r,"Related chapter DPP")
     for r in exact:
         if len(picked)>=needed//2:break
-        if r["kind"] in ("dpp","practice"):add(r,"Chapter practice")
+        if r["kind"]=="practice":add(r,"Chapter practice")
     for r in rows:
         if len(picked)>=needed//2:break
-        if r["kind"] in ("dpp","practice") and r["chapter"] in related.get(chapter,set()):
+        if r["kind"]=="practice" and r["chapter"] in related.get(chapter,set()):
             add(r,"Related chapter practice")
     for r in exact:
         if len(picked)>=needed:break

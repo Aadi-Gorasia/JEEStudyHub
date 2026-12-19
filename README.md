@@ -5,10 +5,10 @@ A local study workspace for macOS. It collects Telegram documents, indexes quest
 ## Daily operation
 
 - Telegram is checked every 15 minutes. Downloads and message checkpoints are saved locally.
-- The indexer discovers PDFs in the Modules folder and processes new material in batches. Scanned pages are read with local Tesseract. Source files stay in place.
+- The indexer catalogs the Modules folder and the Physics, Chemistry and Math subject libraries. Chapter-specific assignments, DPPs and modules are indexed in batches. Other files remain searchable under materials and can be classified in the dashboard. Scanned pages are read with local Tesseract. Source files stay in place.
 - The planner checks every five minutes. It prepares tomorrow's packet after 20:00 IST and can refresh an unsubmitted packet before 02:00 when source notices change. Every standard packet requires at least 20 unused questions per subject. A subject-only focus can be set in the dashboard.
 - Test notices in the next seven days and recent homework inform chapter selection. A close test takes priority. Explicit exercise references are used when the source heading can be identified. Ambiguous references remain chapter-level practice.
-- Each packet has a cover, four question cards per page, working space and a local source manifest. Source pages are checked with OCR before publication. The planner refuses to publish when it cannot find enough qualifying questions. Practice coverage warnings remain visible.
+- Each packet has a cover, four question cards per page, working space and a local source manifest. Source pages are checked with OCR before publication. Previously issued source IDs, fingerprints and similar question text are checked to reduce repeats across copies. The planner prefers matching DPPs when available. The planner refuses to publish when it cannot find enough qualifying questions. Practice coverage warnings remain visible.
 - Taildrop checks the configured personal iPad every five minutes and sends newly published packets. The dashboard also serves PDFs directly. Received Taildrop PDFs with a recognizable date are routed to Working when their pages match the packet. Other files go to Needs Review.
 - At 23:00 IST the reviewer generates a daily PDF report. Sunday also produces a weekly report. A missed daily report is recovered the next day when possible.
 - Annotated PDFs uploaded through the dashboard go to Working when some question areas have edits. When all areas have edits they go to Done. You can also mark a submission complete explicitly. Visible edits are counted without assuming correctness. Self-marked results drive spaced revision intervals of 1, 3, 7 or 14 days.
@@ -51,7 +51,7 @@ The installer uses per-user launchd jobs, including a 23:00 review trigger. Remo
 
 ## Limits and recovery
 
-OCR can misread mathematical symbols, diagrams or headings. Question crops and chapter matching are best-effort and can require inspection. An official answer key is not synthesized. Source references are retained in the manifest and answer-key PDFs are excluded from student packets. A missing or ambiguous DPP is reported as a warning. Imported timetable and test dates depend on explicit evidence. A notice without a precise syllabus cannot support chapter-specific planning.
+OCR can misread mathematical symbols, diagrams or headings. Question crops and chapter matching are best-effort and can require inspection. An official answer key is not synthesized. The separate answer PDF includes original printed key pages when the source exercise and question number can be located. Other entries remain explicitly unverified. Source references are retained in the manifest and answer-key PDFs are excluded from student packets. A missing or ambiguous DPP is reported as a warning. Imported timetable and test dates depend on explicit evidence. A notice without a precise syllabus cannot support chapter-specific planning.
 
 A PDF edit is evidence of work, not proof of correctness. Reports and spaced revision use self-marked results when available. Taildrop delivery depends on the device being online and Tailscale accepting transfers. A received packet may still need to be opened on the iPad. The dashboard provides a second delivery route.
 

@@ -28,13 +28,29 @@ ALIASES = {
 
 "Surface Tension":["surface tension","surface energy"],
 "Oscillations":["shm","simple harmonic motion"],
-"Fluids":["mechanical properties of fluids","fluid mechanics","fluid mechanic","fluid"],
+
 "Viscosity":["viscosity","coefficient of viscosity"],
 "Ionic Equilibrium":["ionic equilibrium","lonic equilibrium"],
 "IUPAC Nomenclature":["iupac","iupac nomenclature"],
 "Binomial Theorem":["binomial theorem","binomiul theorem","binomiol theorem","binomiql theorem"],
 "Permutations and Combinations":["permutations and combinations","permutation and combination","pnc"],
-"Sequences and Series":["sequence and series","sequences and series"],
+"Sequences and Series":["sequence and series","sequences and series","sequences"],
+"Centre of Mass":["centre of mass","center of mass","com","conservation of linear momentum"],
+"Straight Lines":["straight line","st line","st lines"],
+"Circle":["circles"],
+"Trigonometry":["trigonometric equation","trigonometric equations","trigonometric ratios and identities","trigo"],
+"Ionic Equilibrium":["ionic eqb","ionic eqbm","ionic equilibrium","ionics"],
+"Binomial Theorem":["binomial","binomial theorem"],
+"Fluids":["fluid statics","fluid dynamics","mechanical properties of fluids","fluid mechanics","fluid"],
+"Thermodynamics":["thermochemistry","chemical thermodynamics"],
+"Chemical Bonding":["fajan s rule","fajans rule","hybridisation","hybridization","vbt"],
+"Periodic Classification":["peridoic table","periodic table"],
+"Redox Reactions":["redox"],
+"Mole Concept":["mole"],
+"States of Matter":["gaseous state","gases"],
+"P Block":["nitrogen oxygen family","nitrogen and oxygen family"],
+"Quadratic Equations":["quadratic equation"],
+
 "Nitrogen Family":["nitrogen family","group 15 elements","pnictogens"],
 }
 SUBJECTS = ("Physics","Chemistry","Mathematics")
@@ -68,11 +84,11 @@ def subject_match(text):
 
 def kind_match(name, path="", status=""):
     text=normalize(name)
-    if re.search(r"\b(solution|solutions|answer key|answers|hints|soln|solns)\b",text):return "key"
+    if re.search(r"\b(solution|solutions|answer key|answers|ans key|hints|soln|solns|sol)\b",text):return "key"
     if re.search(r"\b(timetable|time table|schedule|doubt forum)\b",text):return "timetable"
     if re.search(r"\b(lecture|notes|handout|theory)\b",text):return "notes"
     if re.search(r"\bdpp\s*\d*\b",text):return "dpp"
-    if re.search(r"\b(homework|worksheet|practice|questions|subjective|objective|assignment|sheet)\b",text):return "practice"
+    if re.search(r"\b(homework|worksheet|practice|questions|subjective|objective|assignment|sheet|qs|avasthi|n awathi)\b",text):return "practice"
     if "modules" in str(path).lower():return "module"
     return "other"
 

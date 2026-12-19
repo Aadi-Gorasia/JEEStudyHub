@@ -69,9 +69,18 @@ def image_lines(page,force_columns=False):
               "confidence":sum(v[5] for v in words)/len(words)})
     return sorted(out,key=lambda l:(l["box"][1],l["box"][0]))
 
+def answer_page(lines):
+    """Reject pages explicitly headed as answers or worked solutions."""
+    for line in lines:
+        if line["box"][1]>.20:continue
+        t=line["text"].strip()
+        if re.match(r"^(?:answer\s*key|answers|solutions|worked solutions|hints and solutions)(?:\s*[:#-]|\s*$)",t,re.I):
+            return True
+    return False
+
 def regions(lines):
     """Find numbered stems in each column and stop before the next stem."""
-    if not lines:return []
+    if not lines or answer_page(lines):return []
     starts=[]
     for line in lines:
         m=LABEL.match(line["text"])
@@ -164,6 +173,17 @@ def running_header(lines,subject):
     return best[1] if best[0]>=.80 else None
 
 def index_document(db,row,max_pages=12):
+    from .store import lock
+    try:
+        with lock("document-"+row["hash"]):
+            # Refresh the cursor after acquiring the per-document lock.
+            fresh=db.execute("SELECT * FROM documents WHERE hash=?",(row["hash"],)).fetchone()
+            return _index_document(db,fresh,max_pages)
+    except RuntimeError as exc:
+        if "already running" in str(exc):return 0
+        raise
+
+def _index_document(db,row,max_pages=12):
     path=Path(row["path"])
     if not path.is_file():
         db.execute("UPDATE documents SET state='missing',error=? WHERE hash=?",("Source file missing",row["hash"]))
@@ -181,18 +201,27 @@ def index_document(db,row,max_pages=12):
         cursor=row["cursor"]
         for page_no in range(cursor,min(len(pdf),cursor+max_pages)):
             page=pdf[page_no]; lines=pdf_lines(page)
-            if (sum(len(l["text"].strip()) for l in lines)<120 and row["kind"] in ("dpp","practice")) or (row["kind"]=="practice" and page.get_images()):
+            if (row["kind"]=="module" and not path.is_relative_to(MODULES)) or (sum(len(l["text"].strip()) for l in lines)<120 and row["kind"] in ("module","dpp","practice")) or (row["kind"] in ("dpp","practice") and page.get_images()):
                 lines=image_lines(page)
             heading=" ".join(l["text"] for l in sorted(lines,key=lambda x:x["box"][1]) if l["box"][1]<.13)
             # Chapter changes are accepted only from the running header.
             header_topic=running_header(lines,subject or "") if row["kind"]=="module" else topic_match(heading,subject or "")
-            if header_topic:
+            if header_topic and not title_chapter:
                 chapter=header_topic
             if row["kind"] in ("dpp","practice"):
-                chapter=title_chapter or header_topic
+                chapter=title_chapter or row["chapter"]
             hint=db.execute("SELECT chapter FROM page_hints WHERE doc=? AND page=?",(row["hash"],page_no+1)).fetchone()
             actual=hint[0] if hint else chapter
-            key_heading=any(KEY.match(l["text"].strip()) for l in lines if l["box"][1]<.13)
+            printed_key=answer_page(lines)
+            if printed_key and len(pdf)<=45 and title_chapter:
+                # Chapter sheets place their printed key after the questions.
+                db.execute("DELETE FROM questions WHERE doc=? AND page>=? AND id NOT IN (SELECT question FROM assigned)",
+                           (row["hash"],page_no+1))
+                db.execute("UPDATE documents SET cursor=?,pages=?,state='ready' WHERE hash=?",
+                           (len(pdf),len(pdf),row["hash"]))
+                db.commit()
+                return processed+1
+            key_heading=printed_key or any(KEY.match(l["text"].strip()) for l in lines if l["box"][1]<.13)
             if not key_heading and row["kind"] in ("module","dpp","practice"):
                 for n,box,text in regions(lines):
                     q=qid(row["hash"],page_no+1,n)
@@ -215,7 +244,7 @@ def run_index(db, pages=80):
     while done<pages:
         rows=db.execute("""SELECT * FROM documents WHERE state IN ('new','indexing','error')
           AND kind IN ('module','dpp','practice') AND subject IS NOT NULL
-          ORDER BY CASE kind WHEN 'module' THEN 0 WHEN 'dpp' THEN 1 ELSE 2 END,
+          ORDER BY CASE kind WHEN 'dpp' THEN 0 WHEN 'practice' THEN 1 ELSE 2 END,
           sent DESC, title""").fetchall()
         rows=[r for r in rows if r["hash"] not in failed]
         if not rows:break
@@ -258,7 +287,7 @@ def verify_question(db,row):
         found=json.loads(cached[0])
     else:
         with pymupdf.open(row["path"]) as pdf:
-            found=regions(image_lines(pdf[row["page"]-1],row["kind"]=="module"))
+            found=regions(image_lines(pdf[row["page"]-1],row["kind"]=="module" and Path(row["path"]).is_relative_to(MODULES)))
         db.execute("INSERT OR REPLACE INTO verified_pages VALUES(?,?,?)",
                    (row["doc"],row["page"],json.dumps(found)))
         db.commit()
@@ -284,7 +313,7 @@ def hydrate_chapter(db,chapter,subject,goal=35,max_pages=100):
                           (row["doc"],row["page"])).fetchone()
         if cached:found=json.loads(cached[0])
         else:
-            with pymupdf.open(row["path"]) as pdf:found=regions(image_lines(pdf[row["page"]-1],row["kind"]=="module"))
+            with pymupdf.open(row["path"]) as pdf:found=regions(image_lines(pdf[row["page"]-1],row["kind"]=="module" and Path(row["path"]).is_relative_to(MODULES)))
             db.execute("INSERT OR REPLACE INTO verified_pages VALUES(?,?,?)",
                        (row["doc"],row["page"],json.dumps(found)))
         for number,box,text in found:
@@ -327,7 +356,16 @@ def materials(db,query=""):
        CASE WHEN state IN ('error','missing','changed') THEN 0
        WHEN subject IS NULL OR kind='other' THEN 1 ELSE 2 END,title LIMIT 150""",
        ("%"+query[:100]+"%",)).fetchall()
-    return [dict(r) for r in rows]
+    result=[dict(r) for r in rows]
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='library_files'").fetchone():
+        extra=db.execute("""SELECT l.path,l.subject,l.kind,l.chapter FROM library_files l
+          WHERE l.kind='other' AND l.path NOT IN (SELECT path FROM documents)
+          AND l.path LIKE ? ORDER BY l.path LIMIT 150""",("%"+query[:100]+"%",)).fetchall()
+        for r in extra:
+            result.append({"hash":None,"path":r["path"],"title":Path(r["path"]).name,
+              "subject":r["subject"],"kind":r["kind"],"chapter":r["chapter"],
+              "state":"catalogued","cursor":0,"pages":0,"error":"Not assigned automatically"})
+    return result[:150]
 
 def classify(db,data):
     from .topics import SUBJECTS,TOPICS
@@ -338,6 +376,12 @@ def classify(db,data):
         raise ValueError("Invalid material classification")
     if chapter and chapter not in TOPICS.get(subject,[]):raise ValueError("Unknown chapter")
     row=db.execute("SELECT * FROM documents WHERE hash=?",(data.get("hash"),)).fetchone()
+    if not row and data.get("path"):
+        known=db.execute("SELECT path FROM library_files WHERE path=?",(data["path"],)).fetchone()
+        if not known:raise ValueError("Material not found")
+        path=Path(known[0])
+        h=register(db,path,subject,kind,path.name,chapter=chapter)
+        row=db.execute("SELECT * FROM documents WHERE hash=?",(h,)).fetchone()
     if not row:raise ValueError("Material not found")
     db.execute("UPDATE documents SET subject=?,kind=?,chapter=?,cursor=0,state='new',error=NULL WHERE hash=?",
                (subject,kind,chapter,row["hash"]))

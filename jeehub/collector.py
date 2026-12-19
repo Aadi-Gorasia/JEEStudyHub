@@ -114,9 +114,10 @@ def collect():
         db=connect()
         try:
             n=asyncio.run(asyncio.wait_for(collect_async(db),240))
+            db.execute("DELETE FROM jobs WHERE name='collect'")
             job(db,"collector","ok",f"Checked Telegram, {n} new messages")
             return n
         except Exception as exc:
-            job(db,"collector","attention",str(exc)[:300])
+            job(db,"collector","attention",f"{type(exc).__name__}: {exc}"[:300])
             raise
         finally:db.close()
