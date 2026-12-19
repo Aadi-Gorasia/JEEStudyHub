@@ -16,7 +16,7 @@ from .review import inspect_upload, confirm, tick
 
 ROOT=Path(__file__).resolve().parent.parent
 WEB=ROOT/"web"
-ACTIONS={"notes":"notes","check":"cycle","packet":"plan","report":"review","collect":"collect","index":"index","rebuild":"rebuild","typeset":"typeset","typeset-queue":"typeset-queue","typeset-ai":"typeset-ai","vision-drafts":"vision-drafts","vision-preview":"vision-preview"}
+ACTIONS={"notes":"notes","check":"cycle","packet":"plan","report":"review","collect":"collect","index":"index","rebuild":"rebuild","typeset":"typeset","typeset-queue":"typeset-queue","typeset-ai":"typeset-ai","vision-drafts":"vision-drafts","figure-trace":"figure-trace","vision-preview":"vision-preview"}
 
 def status():
     db=connect()

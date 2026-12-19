@@ -51,7 +51,7 @@ def run():
     except OSError:add("Storage","attention","Study directory unavailable")
     try:
         p=subprocess.run(["/bin/launchctl","list"],capture_output=True,text=True,timeout=5)
-        for name in ("dashboard","planner","collector","index","review","transfer","notes","typeset","math-reader"):
+        for name in ("dashboard","planner","collector","index","review","transfer","notes","typeset","math-reader","vision-drafts","figure-trace"):
             label="com.aadigorasia.jeestudyhub."+name
             add(name,"ok" if label in p.stdout.split() else "attention",
                 "Launch job registered" if label in p.stdout.split() else "Launch job missing")

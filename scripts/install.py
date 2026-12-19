@@ -20,14 +20,14 @@ def main():
     p.add_argument("--host",default="127.0.0.1")
     p.add_argument("--remove",action="store_true")
     p.add_argument("--peer",help="Personal iPad Tailscale hostname")
-    p.add_argument("--only",choices=("collector","index","planner","review","dashboard","awake","transfer","notes","typeset","math-reader","vision-drafts"))
+    p.add_argument("--only",choices=("collector","index","planner","review","dashboard","awake","transfer","notes","typeset","math-reader","vision-drafts","figure-trace"))
     a=p.parse_args()
     AGENTS.mkdir(parents=True,exist_ok=True);LOGS.mkdir(parents=True,exist_ok=True)
     if a.peer:
         sys.path.insert(0,str(ROOT))
         from jeehub.store import connect,put_setting
         db=connect();put_setting(db,"taildrop_peer",a.peer);db.close()
-    names=("collector","index","planner","review","dashboard","awake","transfer","notes","typeset","math-reader","vision-drafts")
+    names=("collector","index","planner","review","dashboard","awake","transfer","notes","typeset","math-reader","vision-drafts","figure-trace")
     for name in names:
         if a.only and name!=a.only:continue
         label=PREFIX+name
@@ -40,7 +40,7 @@ def main():
             args=[python,"-m","jeehub","serve","--host",a.host,"--port","8765"]
         elif name=="awake":args=["/usr/bin/caffeinate","-s"]
         else:
-            command={"collector":"collect","index":"index","planner":"plan","review":"review","transfer":"transfer","notes":"notes","typeset":"typeset","math-reader":"math-reader","vision-drafts":"vision-drafts"}[name]
+            command={"collector":"collect","index":"index","planner":"plan","review":"review","transfer":"transfer","notes":"notes","typeset":"typeset","math-reader":"math-reader","vision-drafts":"vision-drafts","figure-trace":"figure-trace"}[name]
             args=["/usr/bin/caffeinate","-i",python,"-m","jeehub",command]
         cfg={"Label":label,"ProgramArguments":args,"WorkingDirectory":str(ROOT),
              "RunAtLoad":True,"StandardOutPath":str(LOGS/(name+".log")),
@@ -48,7 +48,7 @@ def main():
         if name in ("dashboard","awake"):
             cfg.update(KeepAlive=True,ThrottleInterval=15)
         else:
-            cfg["StartInterval"]={"collector":900,"index":600,"planner":300,"review":300,"transfer":300,"notes":900,"typeset":300,"math-reader":300,"vision-drafts":300}[name]
+            cfg["StartInterval"]={"collector":900,"index":600,"planner":300,"review":300,"transfer":300,"notes":900,"typeset":300,"math-reader":300,"vision-drafts":300,"figure-trace":300}[name]
             if name=="review":cfg["StartCalendarInterval"]={"Hour":23,"Minute":0}
             if name=="planner":cfg["StartCalendarInterval"]=[{"Hour":20,"Minute":0},{"Hour":2,"Minute":0}]
         path.write_bytes(plistlib.dumps(cfg))

@@ -153,18 +153,21 @@ def preview_packet(day):
     manifest=json.loads((folder/"manifest.json").read_text())
     db=connect()
     try:
-        typeset.schema(db);schema(db)
+        from . import figuretrace
+        typeset.schema(db);schema(db);figuretrace.schema(db)
         qs=[];count=0;diagrams=0;vision_count=0
         for item in manifest["questions"]:
             q=dict(item);key=typeset.source_key(q)
             row=db.execute("""SELECT d.spec,d.revision,COALESCE(v.state,'') AS vision FROM typeset_drafts d
               LEFT JOIN vision_reads v ON v.key=d.key
+              LEFT JOIN figure_traces f ON f.key=d.key AND f.revision=d.revision
               WHERE d.key=? AND d.state='pending'
-              ORDER BY CASE WHEN v.state='pending' THEN 0 ELSE 1 END,d.created DESC LIMIT 1""",(key,)).fetchone()
+              ORDER BY CASE WHEN f.state='pending' THEN 0 WHEN v.state='pending' THEN 1 ELSE 2 END,
+              d.created DESC LIMIT 1""",(key,)).fetchone()
             if row:
                 spec=typeset.validate_spec(json.loads(row["spec"]))
                 mentions_figure=bool(re.search(r"\b(figure|diagram|graph|shown|picture)\b",q.get("text") or "",re.I))
-                if mentions_figure and not spec.get("diagram"):
+                if mentions_figure and (not spec.get("diagram") or spec["diagram"][0]["kind"]!="trace"):
                     qs.append(q)
                     continue
                 if typeset.revision(key,spec)==row["revision"]:

@@ -6,7 +6,7 @@ from .store import connect, job, lock, now
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("command",choices=["init","index","collect","plan","review","cycle","serve","status","rebuild","transfer","notes","refresh-layout","typeset","typeset-ai","math-reader","vision-drafts","vision-preview","typeset-queue","doctor"])
+    p.add_argument("command",choices=["init","index","collect","plan","review","cycle","serve","status","rebuild","transfer","notes","refresh-layout","typeset","typeset-ai","math-reader","vision-drafts","figure-trace","vision-preview","typeset-queue","doctor"])
     p.add_argument("--manual",action="store_true")
     p.add_argument("--day")
     p.add_argument("--host",default="127.0.0.1")
@@ -67,6 +67,9 @@ def main():
             print(tick())
         elif a.command=="math-reader":
             from .mathreader import tick
+            print(tick())
+        elif a.command=="figure-trace":
+            from .figuretrace import tick
             print(tick())
         elif a.command=="vision-drafts":
             from .visiondraft import tick

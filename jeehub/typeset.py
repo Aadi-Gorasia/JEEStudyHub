@@ -131,6 +131,22 @@ def validate_spec(spec):
     for shape in diagram:
         if not isinstance(shape,dict):raise Unsafe("Invalid diagram")
         kind=shape.get("kind")
+        if kind=="trace":
+            if len(diagram)!=1 or set(shape)!={"kind","aspect","paths"}:
+                raise Unsafe("Invalid source trace")
+            aspect=shape["aspect"];paths=shape["paths"]
+            if (isinstance(aspect,bool) or not isinstance(aspect,(float,int))
+                or not math.isfinite(aspect) or not .1<=aspect<=10
+                or not isinstance(paths,list) or not 1<=len(paths)<=1800):
+                raise Unsafe("Invalid source trace bounds")
+            total=0
+            for path in paths:
+                if not isinstance(path,list) or len(path)<3:raise Unsafe("Invalid trace path")
+                total+=len(path)
+                if total>18000:raise Unsafe("Source trace too complex")
+                for p in path:point(p)
+            cleaned.append(shape)
+            continue
         fields={"line":{"kind","a","b"},"rect":{"kind","a","b"},
                 "circle":{"kind","center","radius"},"label":{"kind","at","text"}}
         if kind not in fields or set(shape)!=fields[kind]:raise Unsafe("Unsupported diagram primitive")
@@ -227,7 +243,10 @@ def line_metrics(line,size):
 def measure(spec,width):
     size=11 if width>=400 else 10
     lines=wrap(spec["body"],width-20,size)
-    diagram_h=min(145,(width-20)*.58) if spec.get("diagram") else 0
+    diagram=spec.get("diagram") or []
+    if diagram and diagram[0]["kind"]=="trace":
+        diagram_h=min(240,max(55,(width-20)/diagram[0]["aspect"]))
+    else:diagram_h=min(145,(width-20)*.58) if diagram else 0
     height=sum(line_metrics(line,size)[2] for line in lines)
     return size,lines,diagram_h,height+diagram_h+(10 if diagram_h else 0)
 
@@ -248,6 +267,18 @@ def draw_spec(page,rect,spec):
         y+=max(size*1.55,a+d+3)
     writer.write_text(page)
     if not dh:return
+    diagram=spec["diagram"]
+    if diagram[0]["kind"]=="trace":
+        trace=diagram[0];aspect=trace["aspect"]
+        width=min(rect.width-20,dh*aspect);height=width/aspect
+        x0=rect.x0+(rect.width-width)/2;y0=y+4+(dh-height)/2
+        shape=page.new_shape()
+        for path in trace["paths"]:
+            pts=[pdf.Point(x0+x*width,y0+yy*height) for x,yy in path]
+            shape.draw_polyline(pts+[pts[0]])
+        shape.finish(color=None,fill=(.12,.19,.23),even_odd=True,closePath=True)
+        shape.commit()
+        return
     left=rect.x0+8+(rect.width-16-dh)/2
     r=pdf.Rect(left,y+4,left+dh,y+4+dh)
     def pt(p):return pdf.Point(r.x0+p[0]*r.width,r.y0+p[1]*r.height)
@@ -444,7 +475,10 @@ def queue_status():
         from . import visiondraft
         visiondraft.schema(db)
         vision_counts=dict(db.execute("SELECT state,count(*) FROM vision_reads GROUP BY state").fetchall())
-        return {"counts":counts,"failures":failures,"math":math_counts,"vision":vision_counts}
+        from . import figuretrace
+        figuretrace.schema(db)
+        trace_counts=dict(db.execute("SELECT state,count(*) FROM figure_traces GROUP BY state").fetchall())
+        return {"counts":counts,"failures":failures,"math":math_counts,"vision":vision_counts,"traces":trace_counts}
     finally:db.close()
 
 def retry_failed():
