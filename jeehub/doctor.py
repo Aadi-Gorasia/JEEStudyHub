@@ -25,6 +25,14 @@ def run():
     except (OSError,subprocess.TimeoutExpired):available=False
     add("Second OCR reader","ok" if available else "attention",
         "RapidOCR installed" if available else "Run scripts/install_ocr.py")
+    from .mathreader import python_path
+    model_dir=HOME/"Models/Pix2Text/1.1"
+    files=[model_dir/"mfd-1.5-onnx/pix2text-mfd-1.5.onnx",
+           model_dir/"mfr-1.5-onnx/encoder_model.onnx",
+           model_dir/"mfr-1.5-onnx/decoder_model.onnx"]
+    ready=bool(python_path()) and all(f.is_file() and f.stat().st_size>0 for f in files)
+    add("Local math reader","ok" if ready else "attention",
+        "Pix2Text environment and model files present" if ready else "Pix2Text setup incomplete")
     try:
         from .typeset import validate_spec,figure_check
         figure_check(validate_spec({"body":r"Evaluate [[\frac{x^{2}}{\sqrt{y}}]] for positive y."}))
@@ -43,7 +51,7 @@ def run():
     except OSError:add("Storage","attention","Study directory unavailable")
     try:
         p=subprocess.run(["/bin/launchctl","list"],capture_output=True,text=True,timeout=5)
-        for name in ("dashboard","planner","collector","index","review","transfer","notes","typeset"):
+        for name in ("dashboard","planner","collector","index","review","transfer","notes","typeset","math-reader"):
             label="com.aadigorasia.jeestudyhub."+name
             add(name,"ok" if label in p.stdout.split() else "attention",
                 "Launch job registered" if label in p.stdout.split() else "Launch job missing")

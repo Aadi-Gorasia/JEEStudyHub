@@ -27,6 +27,7 @@ Install Python 3.11 or newer, Tesseract, Tailscale and Ollama. Sign in to Tailsc
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python scripts/install_ocr.py
+.venv/bin/python scripts/install_pix2text.py
 .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/python -m jeehub init
 .venv/bin/python -m jeehub index
@@ -46,6 +47,8 @@ The timetable processes explicit Telegram reschedules and cancellations when a m
 ## Typesetting and local diagnostics
 
 The dashboard and newly generated PDFs use locally bundled Fira Sans Condensed. Typeset questions and equations use the light weight. Packet labels, source indexes, answer references and reports use regular or medium. The font is distributed under the SIL Open Font License in `web/fonts/OFL.txt`. Original source crops and printed key pages retain their original lettering. Existing PDFs change only when regenerated.
+
+The optional Pix2Text math reader runs on the Mac with network access disabled during scheduled work. Its setup downloads model weights once using `scripts/install_pix2text.py` (requires uv). Install the launch job with `.venv/bin/python scripts/install.py --only math-reader`. It processes up to six queued crops every five minutes, with bounded retries for failures. The Typesetting panel shows reader counts. Supported output becomes a pending comparison draft only. Unsupported notation remains in the original source. OCR can misread symbols, options and diagrams, so math drafts require source comparison and explicit approval before use. No source pages are uploaded by this worker.
 
 The local typesetting worker screens scans with Tesseract and corroborates eligible plain text with RapidOCR. Both run on the Mac. Mathematical notation and uncertain scans retain their original crops. Unambiguous native PDF prose can be restyled in place while source mathematics and figures remain intact. Install uv before running `scripts/install_ocr.py` on a fresh Mac. In **Tools → Typesetting**, compare existing Ollama drafts with their sources, edit and approve them, and apply approved revisions to an unsubmitted packet. The planner can apply ready revisions to tomorrow's packet once during the 23:30–23:59 IST window. Previous versions are retained.
 

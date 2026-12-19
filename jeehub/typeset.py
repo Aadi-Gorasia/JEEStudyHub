@@ -438,7 +438,10 @@ def queue_status():
         counts=dict(db.execute("SELECT state,count(*) FROM typeset_jobs GROUP BY state").fetchall())
         failures=[dict(r) for r in db.execute("""SELECT page,number,error FROM typeset_jobs
           WHERE state='failed' ORDER BY updated DESC LIMIT 20""")]
-        return {"counts":counts,"failures":failures}
+        from . import mathreader
+        mathreader.schema(db)
+        math_counts=dict(db.execute("SELECT state,count(*) FROM math_reads GROUP BY state").fetchall())
+        return {"counts":counts,"failures":failures,"math":math_counts}
     finally:db.close()
 
 def retry_failed():
