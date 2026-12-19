@@ -44,6 +44,8 @@ The timetable processes explicit Telegram reschedules and cancellations when a m
 
 ## Typesetting and local diagnostics
 
+The dashboard and newly rendered packet labels use locally bundled Fira Sans Condensed. The font is distributed under the SIL Open Font License in `web/fonts/OFL.txt`. Mathematical notation retains its verified renderer and existing PDFs remain unchanged.
+
 The local typesetting worker drafts scanned questions with Ollama. Native text is reflowed when the source is unambiguous. Unverified scans and figures retain their original crops. In **Tools → Typesetting**, compare the draft with its source, edit it, approve or reject it, and apply approved revisions to an unsubmitted packet. The planner can apply ready revisions to tomorrow's packet once during the 23:30–23:59 IST window. Previous versions are retained.
 
 Each newly rendered packet has a Quality.json audit. The bounded math renderer supports fractions, roots and scripts without running TeX. Diagram primitives are drawn locally. See [RELEASE.md](RELEASE.md) for verification limits and commercial release gates.

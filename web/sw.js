@@ -1,5 +1,6 @@
-const VERSION='study-hub-v4';
-const SHELL=['/','/style.css','/app.js','/manifest.webmanifest','/icon.svg'];
+const VERSION='study-hub-v5';
+const SHELL=['/','/style.css','/app.js','/manifest.webmanifest','/icon.svg',
+ '/fonts/FiraSansCondensed-Light.ttf','/fonts/FiraSansCondensed-Regular.ttf','/fonts/FiraSansCondensed-Medium.ttf'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(VERSION).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('study-hub-')&&k!==VERSION).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 async function cachedRange(response,range){

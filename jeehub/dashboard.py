@@ -153,6 +153,9 @@ class Handler(BaseHTTPRequestHandler):
             if p=="/api/status":return self.send(200,status())
             if p in ("/","/app.js","/style.css","/sw.js","/manifest.webmanifest","/icon.svg"):
                 f=WEB/({"/":"index.html"}.get(p,p[1:]))
+            elif p in ("/fonts/FiraSansCondensed-Light.ttf","/fonts/FiraSansCondensed-Regular.ttf",
+                       "/fonts/FiraSansCondensed-Medium.ttf"):
+                f=WEB/p[1:]
             elif p=="/api/doctor":
                 from .doctor import run
                 return self.send(200,run())

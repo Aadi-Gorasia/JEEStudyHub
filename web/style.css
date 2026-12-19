@@ -34,3 +34,13 @@ dialog{border:1px solid var(--line);border-radius:15px;background:var(--paper);c
 }
 textarea{font:12px/1.4 ui-monospace,monospace;border:1px solid var(--line);border-radius:6px;padding:8px;width:100%;resize:vertical}
 .reviewcheck{flex-direction:row;align-items:center;margin-top:12px}
+@font-face{font-family:Study Sans;src:url("/fonts/FiraSansCondensed-Light.ttf") format("truetype");font-weight:300;font-style:normal;font-display:swap}
+@font-face{font-family:Study Sans;src:url("/fonts/FiraSansCondensed-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:Study Sans;src:url("/fonts/FiraSansCondensed-Medium.ttf") format("truetype");font-weight:500;font-style:normal;font-display:swap}
+body{font-family:"Study Sans","Arial Narrow",sans-serif;font-weight:300;letter-spacing:.01em}
+button,a,input,select,textarea{font-family:inherit}
+button,.quiet,.primary,.iconbtn,.navarrows button,.brand strong,h1,h2,.edition,.eyebrow,.status,.badge,.day small,.item b,.job b{font-weight:500}
+h1,h2,.brand strong{letter-spacing:0}
+h1,h2{font-weight:400}
+.muted,.date,.footnote,.item small,.job small{font-weight:400}
+textarea{font-family:ui-monospace,monospace}
