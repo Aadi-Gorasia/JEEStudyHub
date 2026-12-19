@@ -179,7 +179,15 @@ def prepare(questions):
             except (Unsafe,OSError,RuntimeError,ValueError,KeyError,IndexError) as exc:
                 # Never block publication or silently replace source content with a guess.
                 mode["reason"]=str(exc)[:160]
-                if Path(q["path"]).is_file():
+                try:
+                    from . import vectorfont
+                    vector=vectorfont.candidate(q)
+                    if vector:
+                        mode={"mode":"vector","key":key,"version":VERSION,
+                              "revision":revision(key,vector),"spec":vector}
+                except (OSError,ValueError,RuntimeError):
+                    pass
+                if mode["mode"]=="original" and Path(q["path"]).is_file():
                     db.execute("""INSERT OR IGNORE INTO typeset_jobs
                      (key,question,doc,page,number,box,path,state,error,updated) VALUES(?,?,?,?,?,?,?,'queued',?,?)""",
                      (key,q["id"],q["doc"],q["page"],q["number"],q["box"],q["path"],mode["reason"],now().isoformat()))
@@ -376,15 +384,15 @@ def corroborate(row,spec):
         return residual<=20
     finally:doc.close()
 
-def tick():
+def ai_tick():
     with lock("typeset"):
         db=connect()
         try:
             schema(db)
             # Failed drafts never replace a source crop. Retry transient failures later.
             rows=db.execute("""SELECT * FROM typeset_jobs
-              WHERE state IN ('queued','retry') AND attempts<3
-              ORDER BY CASE WHEN state='retry' THEN 0 ELSE 1 END,updated LIMIT 1""").fetchall()
+              WHERE state IN ('original','queued','retry') AND attempts<3
+              ORDER BY CASE WHEN state='retry' THEN 0 WHEN state='original' THEN 1 ELSE 2 END,updated LIMIT 1""").fetchall()
             done=0
             for r in rows:
                 try:
@@ -514,7 +522,8 @@ def quality(path,questions):
         fonts={font[3] for page in doc for font in page.get_fonts()}
         for q in questions:
             t=q.get("typeset") or {};spec=checked_spec(q)
-            mode=t.get("mode","original") if spec else "original"
+            vector=t.get("mode")=="vector" and t.get("revision")==revision(source_key(q),t.get("spec"))
+            mode="vector" if vector else t.get("mode","original") if spec else "original"
             if spec:
                 if not any("Fira Sans Condensed Light" in name for name in fonts):
                     raise Unsafe("Typeset question font is missing")
@@ -523,7 +532,7 @@ def quality(path,questions):
                     raise Unsafe("Typeset text missing from rendered PDF")
             modes[mode]+=1
             items.append({"question":q["id"],"source":source_key(q),"mode":mode,
-                          "revision":t.get("revision") if spec else None,
+                          "revision":t.get("revision") if spec or vector else None,
                           "reason":t.get("reason") if mode=="original" else None})
         pages=len(doc)
     return {"version":VERSION,"pdf_sha256":sha(path),"pages":pages,"counts":dict(modes),
@@ -578,3 +587,114 @@ def apply_nightly():
         job(db,"typeset","ok","Applied verified layout to "+day)
         return True
     finally:db.close()
+
+def rapid_python():
+    from .store import HOME
+    path=HOME/"bin/ocr-env/bin/python"
+    return str(path) if path.is_file() else None
+
+def plain_candidate(lines):
+    """Only plain prose. Mathematical or diagram content stays in the source."""
+    if not lines or any(not isinstance(l,dict) or l.get("confidence",0)<.97 for l in lines):
+        return None
+    body=canonical(" ".join(l.get("text","").strip() for l in lines))
+    if not re.fullmatch(r"(?:\d{1,3}[.)]\s*)?[A-Za-z ,.:?()]+",body):return None
+    if re.search(r"\b(?:equation|figure|diagram|graph|shown|above|below|expression|formula|calculate|value)\b",body,re.I):
+        return None
+    try:
+        spec=validate_spec({"body":body,"diagram":None})
+        figure_check(spec)
+        return spec
+    except Unsafe:return None
+
+def tick():
+    """Screen cheaply with Tesseract; corroborate eligible prose with RapidOCR."""
+    import csv,io,subprocess
+    from .store import setting,put_setting
+    from .ocr import tesseract_path
+    with lock("typeset"):
+        db=connect()
+        try:
+            schema(db)
+            if not setting(db,"rapid-ocr-screen-v2",False):
+                db.execute("""UPDATE typeset_jobs SET state='queued',attempts=0,updated=?
+                  WHERE state IN ('failed','retry','original')""",(now().isoformat(),))
+                db.commit();put_setting(db,"rapid-ocr-screen-v2",True)
+            rows=db.execute("""SELECT * FROM typeset_jobs WHERE state='queued'
+              ORDER BY updated LIMIT 64""").fetchall()
+            if not rows:
+                failed=db.execute("SELECT count(*) FROM typeset_jobs WHERE state='failed'").fetchone()[0]
+                job(db,"typeset","attention" if failed else "ok",
+                    f"Local OCR queue caught up, {failed} failed; uncertain questions retain originals")
+                return 0
+            python=rapid_python();exe=tesseract_path()
+            if not python or not exe:
+                job(db,"typeset","attention","Local OCR tools missing; originals retained")
+                return 0
+            payload=[];candidates={};errors={}
+            for row in rows:
+                key=row["key"]
+                try:
+                    doc,page,rect=source_page(dict(row))
+                    try:
+                        pix=page.get_pixmap(matrix=pdf.Matrix(3,3),clip=rect,
+                            colorspace=pdf.csGRAY,alpha=False,annots=False)
+                        png=pix.tobytes("png")
+                    finally:doc.close()
+                    proc=subprocess.run([exe,"stdin","stdout","--psm","6","tsv"],
+                        input=png,capture_output=True,timeout=35,
+                        env={**os.environ,"OMP_THREAD_LIMIT":"1"})
+                    if proc.returncode:raise RuntimeError("Tesseract failed")
+                    words=[w for w in csv.DictReader(io.StringIO(proc.stdout.decode()),delimiter="\t")
+                           if w.get("text","").strip()]
+                    if not words or any(float(w["conf"])<96 for w in words):continue
+                    body=canonical(" ".join(w["text"] for w in words))
+                    spec=plain_candidate([{"text":body,"confidence":1}])
+                    if not spec or not corroborate(dict(row),spec):continue
+                    candidates[key]=spec
+                    payload.append(json.dumps({"key":key,"png":base64.b64encode(png).decode()}))
+                except Exception as exc:errors[key]=str(exc)[:160]
+            results={}
+            if payload:
+                script=Path(__file__).resolve().parent.parent/"scripts/rapid_ocr.py"
+                try:
+                    proc=subprocess.run([python,str(script)],input="\n".join(payload)+"\n",
+                        capture_output=True,text=True,timeout=240,
+                        env={**os.environ,"OMP_NUM_THREADS":"2","OPENBLAS_NUM_THREADS":"2"})
+                    if proc.returncode:raise RuntimeError("Local OCR failed: "+proc.stderr[-150:])
+                    for line in proc.stdout.splitlines():
+                        try:
+                            item=json.loads(line);results[item["key"]]=item
+                        except (ValueError,KeyError):continue
+                    for key in candidates:
+                        if key not in results or results[key].get("error"):
+                            errors[key]=results.get(key,{}).get("error","OCR result missing")
+                except (OSError,RuntimeError,subprocess.TimeoutExpired) as exc:
+                    for key in candidates:errors[key]=str(exc)[:160]
+            accepted=original=failed=0
+            for row in rows:
+                key=row["key"];item=results.get(key,{});spec=candidates.get(key)
+                state="original";reason="Plain text could not be verified; original retained"
+                if key in errors:
+                    state="failed";reason=errors[key];failed+=1
+                elif spec and item.get("lines"):
+                    lines=item["lines"]
+                    body=canonical(" ".join(l["text"].strip() for l in lines))
+                    if all(l["confidence"]>=.97 for l in lines) and body==spec["body"]:
+                        rev=revision(key,spec)
+                        db.execute("""INSERT OR IGNORE INTO typeset_drafts VALUES(?,?,?,'corroborated',?,?)""",
+                          (rev,key,json.dumps(spec,ensure_ascii=False),now().isoformat(),now().isoformat()))
+                        state="corroborated";reason="RapidOCR and Tesseract agreed on plain text";accepted+=1
+                    else:original+=1
+                else:original+=1
+                db.execute("""UPDATE typeset_jobs SET state=?,error=?,attempts=attempts+1,updated=?
+                  WHERE key=?""",(state,reason,now().isoformat(),key))
+                db.commit()
+            remaining=db.execute("SELECT count(*) FROM typeset_jobs WHERE state='queued'").fetchone()[0]
+            job(db,"typeset","attention" if failed else "ok",
+                f"Local OCR: {accepted} corroborated, {original} original, {failed} failed, {remaining} queued")
+            return len(rows)
+        except Exception as exc:
+            job(db,"typeset","attention","Local OCR unavailable; originals retained: "+str(exc)[:130])
+            raise
+        finally:db.close()

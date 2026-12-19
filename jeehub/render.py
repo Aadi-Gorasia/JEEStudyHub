@@ -122,7 +122,13 @@ def render(path,day,questions,events):
             if q["path"] not in opened:opened[q["path"]]=fitz.open(q["path"])
             src=opened[q["path"]][q["page"]-1];b=json.loads(q["box"]);r=src.rect
             clip=fitz.Rect(b[0]*r.width,b[1]*r.height,b[2]*r.width,b[3]*r.height)
-            pix=src.get_pixmap(matrix=fitz.Matrix(2.3,2.3),clip=clip,alpha=False,annots=False)
+            t=q.get("typeset") or {}
+            from .typeset import revision,source_key
+            if t.get("mode")=="vector" and t.get("revision")==revision(source_key(q),t.get("spec")):
+                from .vectorfont import pixmap
+                pix=pixmap(q,t["spec"])
+            else:
+                pix=src.get_pixmap(matrix=fitz.Matrix(2.3,2.3),clip=clip,alpha=False,annots=False)
             ih=p["image_height"]
             page.insert_image(fitz.Rect(x+8,y+33,x+w-8,y+33+ih),pixmap=pix,keep_proportion=True)
         out.save(str(path),garbage=3,deflate=True)

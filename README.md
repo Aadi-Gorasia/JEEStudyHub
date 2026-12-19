@@ -26,6 +26,7 @@ Install Python 3.11 or newer, Tesseract, Tailscale and Ollama. Sign in to Tailsc
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python scripts/install_ocr.py
 .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/python -m jeehub init
 .venv/bin/python -m jeehub index
@@ -46,7 +47,7 @@ The timetable processes explicit Telegram reschedules and cancellations when a m
 
 The dashboard and newly generated PDFs use locally bundled Fira Sans Condensed. Typeset questions and equations use the light weight. Packet labels, source indexes, answer references and reports use regular or medium. The font is distributed under the SIL Open Font License in `web/fonts/OFL.txt`. Original source crops and printed key pages retain their original lettering. Existing PDFs change only when regenerated.
 
-The local typesetting worker drafts scanned questions with Ollama. Native text is reflowed when the source is unambiguous. Unverified scans and figures retain their original crops. In **Tools → Typesetting**, compare the draft with its source, edit it, approve or reject it, and apply approved revisions to an unsubmitted packet. The planner can apply ready revisions to tomorrow's packet once during the 23:30–23:59 IST window. Previous versions are retained.
+The local typesetting worker screens scans with Tesseract and corroborates eligible plain text with RapidOCR. Both run on the Mac. Mathematical notation and uncertain scans retain their original crops. Unambiguous native PDF prose can be restyled in place while source mathematics and figures remain intact. Install uv before running `scripts/install_ocr.py` on a fresh Mac. In **Tools → Typesetting**, compare existing Ollama drafts with their sources, edit and approve them, and apply approved revisions to an unsubmitted packet. The planner can apply ready revisions to tomorrow's packet once during the 23:30–23:59 IST window. Previous versions are retained.
 
 Each newly rendered packet has a Quality.json audit. The bounded math renderer supports fractions, roots and scripts without running TeX. Diagram primitives are drawn locally. See [RELEASE.md](RELEASE.md) for verification limits and commercial release gates.
 

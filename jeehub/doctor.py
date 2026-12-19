@@ -16,6 +16,15 @@ def run():
     add("Python","ok" if sys.version_info>=(3,10) else "attention",sys.version.split()[0])
     exe=tesseract_path()
     add("OCR","ok" if exe else "attention", "Tesseract available" if exe else "Tesseract missing")
+    from .typeset import rapid_python
+    rapid=rapid_python()
+    try:
+        available=bool(rapid) and subprocess.run([rapid,"-c",
+            "import importlib.util; assert importlib.util.find_spec('rapidocr_onnxruntime')"],
+            capture_output=True,timeout=15).returncode==0
+    except (OSError,subprocess.TimeoutExpired):available=False
+    add("Second OCR reader","ok" if available else "attention",
+        "RapidOCR installed" if available else "Run scripts/install_ocr.py")
     try:
         from .typeset import validate_spec,figure_check
         figure_check(validate_spec({"body":r"Evaluate [[\frac{x^{2}}{\sqrt{y}}]] for positive y."}))

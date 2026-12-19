@@ -52,7 +52,7 @@ class TypesetTests(unittest.TestCase):
         spec={"body":"1. Which of these is a vector quantity? (A) Mass (B) Velocity (C) Time",
               "diagram":None}
         with patch.object(typeset,"propose",return_value=spec),patch.object(typeset,"corroborate",return_value=False):
-            typeset.tick()
+            typeset.ai_tick()
         draft=next(d for d in typeset.listing() if d["key"]==typeset.source_key(q))
         self.assertEqual(typeset.prepare([q])[0]["typeset"]["mode"],"original")
         with self.assertRaises(typeset.Unsafe):typeset.review(draft["revision"],"approved")
@@ -81,7 +81,7 @@ class TypesetTests(unittest.TestCase):
     def test_failed_reader_keeps_original(self):
         q=self.source(scan=True);typeset.prepare([q])
         with patch.object(typeset,"propose",side_effect=TimeoutError("offline")):
-            for _ in range(3):typeset.tick()
+            for _ in range(3):typeset.ai_tick()
         self.assertEqual(typeset.prepare([q])[0]["typeset"]["mode"],"original")
         self.assertEqual(typeset.queue_status()["counts"]["failed"],1)
         self.assertEqual(typeset.retry_failed(),1)
@@ -103,13 +103,38 @@ class TypesetTests(unittest.TestCase):
             self.assertTrue(typeset.corroborate(row,{"body":"The temperature is constant.","diagram":None}))
             self.assertFalse(typeset.corroborate(row,{"body":"The temperature is variable.","diagram":None}))
 
+    def test_plain_candidate_rejects_math_and_low_confidence(self):
+        self.assertIsNone(typeset.plain_candidate([{"text":"Find x = 2","confidence":1}]))
+        self.assertIsNone(typeset.plain_candidate([{"text":"The temperature is constant.","confidence":.8}]))
+
+    def test_native_prose_with_figure_preserves_source(self):
+        from jeehub import vectorfont
+        path=self.root/"figure.pdf"
+        with pdf.open() as doc:
+            page=doc.new_page(width=500,height=300)
+            page.insert_text((30,50),"The temperature of the water is constant.",fontsize=14)
+            page.draw_circle((250,160),35,color=(0,0,0))
+            doc.save(path)
+        q={"id":"figure","doc":sha(path),"path":str(path),"page":1,"number":1,
+           "box":"[0,0,1,1]","subject":"Physics","kind":"module","chapter":"Heat"}
+        spec=vectorfont.candidate(q)
+        self.assertTrue(spec)
+        before=sha(path)
+        pix=vectorfont.pixmap(q,spec)
+        self.assertGreater(pix.width,0)
+        self.assertEqual(sha(path),before)
+        prepared=typeset.prepare([q])
+        self.assertEqual(prepared[0]["typeset"]["mode"],"vector")
+        _,audit=typeset.render_verified(self.root/"figure-packet.pdf",date(2030,1,1),prepared,[])
+        self.assertEqual(audit["counts"],{"vector":1})
+
     def test_reviewed_math_and_diagram_render_in_packet(self):
         q=self.source(scan=True);typeset.prepare([q])
         spec={"body":r"Evaluate [[\frac{x^{2}+1}{\sqrt{y}}]] for positive y.",
               "diagram":[{"kind":"circle","center":[.5,.5],"radius":.3},
                          {"kind":"label","at":[.5,.5],"text":"O"}]}
         with patch.object(typeset,"propose",return_value=spec),patch.object(typeset,"corroborate",return_value=False):
-            typeset.tick()
+            typeset.ai_tick()
         draft=next(d for d in typeset.listing() if d["key"]==typeset.source_key(q))
         typeset.review(draft["revision"],"approved",True)
         prepared=typeset.prepare([q])[0]
