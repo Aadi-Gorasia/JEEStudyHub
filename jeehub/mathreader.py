@@ -29,10 +29,18 @@ def draft_spec(raw):
     """Translate only the supported subset of LaTeX. Never infer missing symbols."""
     if not isinstance(raw,str) or len(raw)>4000:return None
     raw=raw.strip().replace(r"\&","&")
-    if not raw or re.search(r"!?\[|<|>|\$\$|\\(?:begin|end|include|text|mathrm|operatorname)",raw):
+    if not raw or re.search(r"!?\[|\\(?:begin|end|include|text|texttt|phantom|bar|big|Big)",raw):
         return None
+    # Strip presentation-only LaTeX wrappers. The result is a draft requiring review.
+    raw=re.sub(r"\\(?:mathrm|mathbf|operatorname)(?=\{)","",raw)
+    raw=re.sub(r"\\(?:left|right)\b","",raw)
+    raw=re.sub(r"\\[,;! ]|~","",raw)
+    raw=raw.replace("$$","$")
     if raw.count("$")%2:return None
-    def convert(m):return " [["+m[1].strip()+"]] "
+    def convert(m):
+        expr=m[1].strip()
+        expr=re.sub(r"(?<=\d)\s+(?=\d)", "",expr)
+        return " [["+expr+"]] "
     body=re.sub(r"\$([^$]+)\$",convert,raw)
     body=typeset.canonical(body)
     try:
@@ -41,7 +49,8 @@ def draft_spec(raw):
         return spec
     except (ValueError,RuntimeError):return None
 
-def tick():
+def tick(limit=6):
+    limit=max(1,min(100,int(limit)))
     with lock("math-reader"):
         db=connect()
         try:
@@ -54,7 +63,9 @@ def tick():
               WHERE j.state='original' AND (m.key IS NULL OR
                 (m.state='failed' AND m.attempts<3 AND
                  julianday(m.updated)<julianday('now','-1 hour')))
-              ORDER BY j.updated DESC LIMIT 6""").fetchall()
+              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM assigned a WHERE a.question=j.question
+                AND a.day=?) THEN 0 ELSE 1 END,j.updated DESC LIMIT ?""",
+              (str(now().date()+__import__("datetime").timedelta(days=1)),limit)).fetchall()
             if not rows:
                 job(db,"math-reader","ok","No new mathematical drafts waiting");return 0
             payload=[];errors={}
@@ -72,7 +83,7 @@ def tick():
                 script=Path(__file__).resolve().parent.parent/"scripts/pix2text_worker.py"
                 try:
                     p=subprocess.run([python,str(script)],input="\n".join(payload)+"\n",
-                        capture_output=True,text=True,timeout=240,env=environment())
+                        capture_output=True,text=True,timeout=max(240,limit*15),env=environment())
                     if p.returncode:raise RuntimeError(p.stderr[-250:])
                     for line in p.stdout.splitlines():
                         try:

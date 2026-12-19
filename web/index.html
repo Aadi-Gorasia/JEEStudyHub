@@ -27,7 +27,9 @@
 <section data-pane="typeset" hidden><h2>Typesetting review</h2>
 <p class="muted">Compare every sign, option and figure with the source before approving. Unverified questions retain the original.</p>
 <div class="panelactions"><button data-action="typeset-queue" class="quiet">Queue recent packets</button><button data-action="typeset" class="quiet">Run local reader</button><button id="reloadTypeset" class="quiet">Refresh drafts</button></div>
-<button data-action="typeset-ai" class="quiet">Draft one difficult question with Ollama</button>
+<div class="panelactions"><button data-action="vision-drafts" class="quiet">Run local vision reader</button><button data-action="vision-preview" class="quiet">Build tomorrow’s draft preview</button></div>
+<p class="muted">Vision drafts and generated diagrams are unverified. Review them against the source before applying.</p>
+<a id="visionPreview" class="quiet" target="_blank" rel="noopener">Open tomorrow’s draft ↗</a>
 <div id="typesetStatus" class="muted"></div><button id="retryTypeset" class="quiet">Retry failed reads</button>
 <label>Draft <select id="draftSelect"></select></label>
 <div id="draftInfo" class="muted"></div><a id="draftPreview" class="quiet" target="_blank" rel="noopener" hidden>Compare PDF ↗</a>

@@ -441,7 +441,10 @@ def queue_status():
         from . import mathreader
         mathreader.schema(db)
         math_counts=dict(db.execute("SELECT state,count(*) FROM math_reads GROUP BY state").fetchall())
-        return {"counts":counts,"failures":failures,"math":math_counts}
+        from . import visiondraft
+        visiondraft.schema(db)
+        vision_counts=dict(db.execute("SELECT state,count(*) FROM vision_reads GROUP BY state").fetchall())
+        return {"counts":counts,"failures":failures,"math":math_counts,"vision":vision_counts}
     finally:db.close()
 
 def retry_failed():

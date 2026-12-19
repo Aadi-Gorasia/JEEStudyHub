@@ -16,7 +16,7 @@ from .review import inspect_upload, confirm, tick
 
 ROOT=Path(__file__).resolve().parent.parent
 WEB=ROOT/"web"
-ACTIONS={"notes":"notes","check":"cycle","packet":"plan","report":"review","collect":"collect","index":"index","rebuild":"rebuild","typeset":"typeset","typeset-queue":"typeset-queue","typeset-ai":"typeset-ai"}
+ACTIONS={"notes":"notes","check":"cycle","packet":"plan","report":"review","collect":"collect","index":"index","rebuild":"rebuild","typeset":"typeset","typeset-queue":"typeset-queue","typeset-ai":"typeset-ai","vision-drafts":"vision-drafts","vision-preview":"vision-preview"}
 
 def status():
     db=connect()
@@ -165,6 +165,9 @@ class Handler(BaseHTTPRequestHandler):
             elif p=="/api/typeset/status":
                 from .typeset import queue_status
                 return self.send(200,queue_status())
+            elif p.startswith("/vision-preview/"):
+                day=date.fromisoformat(p.split("/")[-1]).isoformat()
+                f=HOME/"Draft Packets"/(day+" - UNVERIFIED.pdf")
             elif p.startswith("/typeset-preview/"):
                 from .typeset import preview
                 return self.send(200,preview(p.split("/")[-1]),"application/pdf")

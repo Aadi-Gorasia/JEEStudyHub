@@ -50,6 +50,8 @@ async function loadDrafts(){
   const status=await req('/api/typeset/status');
   $('typesetStatus').textContent=Object.entries(status.counts).map(([k,v])=>k+': '+v).join(' · ')||'Queue empty';
   if(Object.keys(status.math||{}).length)$('typesetStatus').textContent+=' · Math reader: '+Object.entries(status.math).map(([k,v])=>k+' '+v).join(', ');
+  if(Object.keys(status.vision||{}).length)$('typesetStatus').textContent+=' · Vision: '+Object.entries(status.vision).map(([k,v])=>k+' '+v).join(', ');
+  $('visionPreview').href='/vision-preview/'+dateAdd(state.now.slice(0,10),1);
   if(status.failures.length)$('typesetStatus').textContent+=' · '+status.failures[0].error;
   $('retryTypeset').disabled=!status.counts.failed;
   draftRows=await req('/api/typeset/list');$('draftSelect').replaceChildren();

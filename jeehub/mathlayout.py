@@ -10,7 +10,7 @@ COMMANDS={
  "Sigma":"Σ","Pi":"Π","Theta":"Θ","pi":"π","infty":"∞","partial":"∂",
  "int":"∫","sum":"∑","prod":"∏","times":"×","cdot":"·","pm":"±",
  "le":"≤","leq":"≤","ge":"≥","geq":"≥","neq":"≠","approx":"≈",
- "sin":"sin","cos":"cos","tan":"tan","log":"log","ln":"ln","lim":"lim",
+ "circ":"°","in":"∈","sin":"sin","cos":"cos","tan":"tan","log":"log","ln":"ln","lim":"lim",
 }
 class MathError(ValueError):pass
 
