@@ -41,6 +41,22 @@ def input_signature(db,day):
     payload=[events,homework,refs,docs,setting(db,"focus:"+str(day),"All subjects")]
     return hashlib.sha256(json.dumps(payload,sort_keys=True,default=str).encode()).hexdigest()
 
+def prepare_targets(db):
+    """Incrementally prepare upcoming chapters in the background index worker."""
+    from .library import index_target
+    from .volumes import index_primary_volumes
+    from .indexer import hydrate_chapter
+    _,tests,homework=context(db,now().date()+timedelta(days=1))
+    targets=list(homework.items())
+    for event in tests:
+        subject=event["subject"]
+        chapter=topic_match(event["topic"],subject) or event["topic"]
+        if (subject,chapter) not in targets:targets.append((subject,chapter))
+    for subject,chapter in targets[:6]:
+        index_target(db,chapter,subject,max_pages=2)
+        index_primary_volumes(db,chapter,subject,budget=2)
+        hydrate_chapter(db,chapter,subject,goal=35,max_pages=2)
+
 def recover(db):
     if not DAILY.exists():return
     for manifest in DAILY.glob("*/manifest.json"):
@@ -68,17 +84,11 @@ def select(db, day, subject, tests, homework, needed=20, override=None, allow_bo
     revision=due_chapter(db,day,subject)
     chapter=override or (exam[0] if exam_selected else None) or (revision if day.weekday()%3==1 else None) or homework.get(subject) or revision or (exam[0] if exam else None)
     related={"Surface Tension":{"Fluids"},"Viscosity":{"Fluids"}}
-    if chapter:
-        from .library import index_target
-        from .indexer import hydrate_chapter
-        index_target(db,chapter,subject,max_pages=24)
-        from .volumes import index_primary_volumes
-        index_primary_volumes(db,chapter,subject,budget=24)
-        hydrate_chapter(db,chapter,subject,goal=needed+15,max_pages=180)
-        for related_chapter in related.get(chapter,set()):
-            hydrate_chapter(db,related_chapter,subject,goal=needed*2,max_pages=100)
+    # Publication uses the independently indexed, visually verified question pool.
+    # OCR and volume discovery belong to the index worker, outside the deadline.
     rows=db.execute("""SELECT q.*,d.path,d.kind,d.title,d.subject FROM questions q
-        JOIN documents d ON d.hash=q.doc LEFT JOIN assigned a ON a.question=q.id
+        JOIN documents d ON d.hash=q.doc JOIN verified_pages vp ON vp.doc=q.doc AND vp.page=q.page
+        LEFT JOIN assigned a ON a.question=q.id
         WHERE d.subject=? AND d.state IN ('ready','indexing','catalogued') AND a.question IS NULL
         AND NOT EXISTS (SELECT 1 FROM assigned f WHERE f.fingerprint=q.fingerprint AND q.fingerprint<>'')
         ORDER BY d.sent DESC,q.page,q.number""",(subject,)).fetchall()
@@ -88,6 +98,7 @@ def select(db, day, subject, tests, homework, needed=20, override=None, allow_bo
     def add(r,reason):
         if r["id"] in ids or (r["fingerprint"] and r["fingerprint"] in fps):return False
         if not Path(r["path"]).is_file():return False
+        if repeated(r["text"],previous):return False
         from .indexer import verify_question, visible_chapter
         header=visible_chapter(db,r) if r["kind"]=="module" else None
         if header and chapter and header!=chapter and header not in related.get(chapter,set()):return False
@@ -137,26 +148,19 @@ def select(db, day, subject, tests, homework, needed=20, override=None, allow_bo
         if len(picked)>=needed:break
         if r["chapter"] in related.get(chapter,set()):
             add(r,"Related chapter practice")
-    if chapter and len(picked)<needed and allow_books:
-        from .volumes import audit_primary, ready_for_books, index_books, has_books
-        # Auditing may discover primary questions missed by the initial OCR pass.
-        if has_books(db,subject) and audit_primary(db,chapter,subject):
-            refreshed=select(db,day,subject,tests,homework,needed,override=chapter,allow_books=False)
-            if len(refreshed)>=needed:return refreshed
-            picked=refreshed
-            ids={q["id"] for q in picked};fps={q["fingerprint"] for q in picked if q["fingerprint"]}
-            previous=issued_texts(db,subject)+[words(q["text"]) for q in picked]
-            if not any(q["kind"] in ("module","dpp") for q in picked) and ready_for_books(db,chapter,subject):
-                index_books(db,chapter,subject,budget=48)
-                books=db.execute("""SELECT q.*,d.path,d.kind,d.title,d.subject FROM questions q
-                  JOIN documents d ON d.hash=q.doc LEFT JOIN assigned a ON a.question=q.id
-                  JOIN volume_checked vc ON vc.doc=q.doc AND vc.page=q.page AND vc.chapter=q.chapter
-                  JOIN volume_roles vr ON vr.doc=q.doc AND vr.page=q.page AND vr.role='questions'
-                  WHERE d.subject=? AND d.kind='book' AND q.chapter=? AND a.question IS NULL
-                  ORDER BY d.title,q.page,q.number""",(subject,chapter)).fetchall()
-                for r in books:
-                    if len(picked)>=needed:break
-                    add(r,"Supplementary book after primary completion")
+    if chapter and len(picked)<needed and allow_books and not picked:
+        # Only use already checked books after the primary-material gate.
+        from .volumes import primary_ready, outstanding_primary
+        if primary_ready(db,chapter,subject) and not outstanding_primary(db,chapter,subject):
+            books=db.execute("""SELECT q.*,d.path,d.kind,d.title,d.subject FROM questions q
+              JOIN documents d ON d.hash=q.doc LEFT JOIN assigned a ON a.question=q.id
+              JOIN volume_checked vc ON vc.doc=q.doc AND vc.page=q.page AND vc.chapter=q.chapter
+              JOIN volume_roles vr ON vr.doc=q.doc AND vr.page=q.page AND vr.role='questions'
+              WHERE d.subject=? AND d.kind='book' AND q.chapter=? AND a.question IS NULL
+              ORDER BY d.title,q.page,q.number""",(subject,chapter)).fetchall()
+            for r in books:
+                if len(picked)>=needed:break
+                add(r,"Supplementary book after primary completion")
     if chapter and len(picked)<needed:
         return picked  # Avoid silently publishing unrelated chapters.
     if not chapter:
@@ -187,7 +191,8 @@ def build(day=None):
                 if len(chosen)<20:
                     candidates=db.execute("""SELECT q.chapter,count(*) n FROM questions q
                       JOIN documents d ON d.hash=q.doc LEFT JOIN assigned a ON a.question=q.id
-                      WHERE d.subject=? AND d.kind='module' AND d.state='ready'
+                      JOIN verified_pages vp ON vp.doc=q.doc AND vp.page=q.page
+                      WHERE d.subject=? AND d.kind='module' AND d.state IN ('ready','indexing','catalogued')
                       AND a.question IS NULL AND q.chapter IS NOT NULL
                       GROUP BY q.chapter HAVING count(*)>=20 ORDER BY n DESC""",(subject,)).fetchall()
                     tried=set()
@@ -210,7 +215,7 @@ def build(day=None):
             for h,path in docs.items():
                 if sha(path)!=h:raise RuntimeError("Source changed during planning: "+Path(path).name)
             from .sources import annotate, write as write_sources
-            questions=annotate(questions)
+            questions=annotate(questions,cached_only=True)
             from .typeset import prepare
             questions=prepare(questions)
             from .render import render, layout
@@ -232,7 +237,7 @@ def build(day=None):
             try:write_sources(day,questions)
             except Exception as exc:job(db,"sources","attention",f"{type(exc).__name__}: {exc}"[:200])
             from .keys import make
-            try:make(day,questions)
+            try:make(day,questions,resolve=False)
             except Exception as exc:job(db,"answer references","attention",str(exc)[:200])
             job(db,"planner","ok","Published "+day.isoformat())
             return {"state":"created","path":str(dest/"Packet.pdf"),"warnings":m["warnings"]}

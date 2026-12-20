@@ -64,7 +64,7 @@ def section_headings(db,q,page):
                (q["doc"],page,json.dumps(heads)));db.commit()
     return heads
 
-def printed_label(db,q):
+def printed_label(db,q,cached_only=False):
     if q["kind"]!="module":return {"dpp":"DPP","book":"Reference book","practice":"Practice"}.get(q["kind"],q["kind"])
     for page in range(q["page"],max(0,q["page"]-8),-1):
         if page!=q["page"]:
@@ -73,17 +73,22 @@ def printed_label(db,q):
             # Do not carry an exercise heading across an unverified chapter boundary.
             if not hint or not current or hint[0]!=q.get("chapter") or current[0]!=q.get("chapter"):break
         limit=json.loads(q["box"])[1] if page==q["page"] else 1
-        hits=[(y,label) for y,label in section_headings(db,q,page) if y<=limit+.005]
+        if cached_only:
+            exists=db.execute("SELECT 1 FROM sqlite_master WHERE name='source_sections'").fetchone()
+            row=db.execute("SELECT headings FROM source_sections WHERE doc=? AND page=?",(q["doc"],page)).fetchone() if exists else None
+            headings=json.loads(row[0]) if row else []
+        else:headings=section_headings(db,q,page)
+        hits=[(y,label) for y,label in headings if y<=limit+.005]
         if hits:return max(hits,key=lambda x:x[0])[1]
     return "Module - section unverified"
 
-def annotate(questions):
+def annotate(questions,cached_only=False):
     db=connect()
     try:
         result=[]
         for q in questions:
             q=dict(q)
-            q["source_label"]=printed_label(db,q)
+            q["source_label"]=printed_label(db,q,cached_only)
             q.update(estimate(q))
             result.append(q)
         return result

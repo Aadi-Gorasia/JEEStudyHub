@@ -6,7 +6,7 @@ from .store import connect, job, lock, now
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("command",choices=["init","index","collect","plan","review","cycle","serve","status","rebuild","transfer","notes","refresh-layout","typeset","typeset-ai","math-reader","vision-drafts","figure-trace","vision-preview","typeset-queue","doctor"])
+    p.add_argument("command",choices=["init","index","collect","plan","review","cycle","serve","status","rebuild","transfer","notes","refresh-layout","typeset","typeset-ai","math-reader","vision-drafts","figure-trace","vision-preview","typeset-queue","answer-refs","doctor"])
     p.add_argument("--manual",action="store_true")
     p.add_argument("--day")
     p.add_argument("--host",default="127.0.0.1")
@@ -48,8 +48,10 @@ def main():
                     resolved=resolve_unclassified(db)
                     from .volumes import discover as discover_volumes, scan
                     volumes=discover_volumes(db)
-                    scanned=scan(db,120)
-                    n=run_index(db,30)
+                    scanned=scan(db,12)
+                    n=run_index(db,12)
+                    from .planner import prepare_targets
+                    prepare_targets(db)
                     job(db,"index","ok",f"Indexed {n} pages, {library_added} sheets, {volumes} volumes; scanned {scanned} volume pages")
                     print(n)
                 finally:db.close()
@@ -89,6 +91,9 @@ def main():
         elif a.command=="transfer":
             from .transfer import tick
             print(tick())
+        elif a.command=="answer-refs":
+            from .answerrefs import tick
+            tick()
         elif a.command=="rebuild":
             from .planner import rebuild
             print(rebuild(now().date()+timedelta(days=1)))

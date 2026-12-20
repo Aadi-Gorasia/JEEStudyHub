@@ -59,6 +59,7 @@ class HubTests(unittest.TestCase):
             h=store.sha(dest)
             self.db.execute("INSERT INTO documents(hash,path,subject,kind,title,chapter,state) VALUES(?,?,?,?,?,?,?)",
                             (h,str(dest),s,"module",s,"Chapter","ready"))
+            self.db.execute("INSERT OR REPLACE INTO verified_pages VALUES(?,?,?)",(h,1,"[]"))
             for n in range(1,46):
                 ident=f"{s}:{n}"
                 self.db.execute("INSERT INTO questions VALUES(?,?,?,?,?,?,?,?,?)",

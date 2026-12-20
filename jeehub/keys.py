@@ -10,7 +10,7 @@ def key_name(name):
     text=re.sub(r"\b(?:answer\s*key|answers?|solutions?|solns?)\b","",text)
     return " ".join(re.findall(r"[a-z0-9]+",text))
 
-def make(day,questions):
+def make(day,questions,resolve=True):
     from .solutions import locate
     db=connect()
     out=pymupdf.open()
@@ -21,7 +21,7 @@ def make(day,questions):
             keys.setdefault(key_name(r["title"]),[]).append(r["path"])
         for i,q in enumerate(questions,1):
             location=None
-            try:location=locate(db,q)
+            try:location=locate(db,q) if resolve else None
             except (OSError,ValueError,RuntimeError):pass
             matching=keys.get(key_name(q["title"]),[])
             if location:

@@ -30,6 +30,7 @@ class VolumeTests(unittest.TestCase):
             schema(self.db)
             self.db.execute("INSERT OR IGNORE INTO volume_checked VALUES(?,?,?)",(doc,1,"Kinematics"))
             self.db.execute("INSERT OR IGNORE INTO volume_roles VALUES(?,?,?)",(doc,1,"questions"))
+        self.db.execute("INSERT OR IGNORE INTO verified_pages VALUES(?,?,?)",(doc,1,"[]"))
         self.db.commit()
     def test_book_types(self):
         self.assertEqual(volume_kind(Path("Physics Galaxy/Mechanics.pdf")),"book")
@@ -42,8 +43,7 @@ class VolumeTests(unittest.TestCase):
                          "jeehub.indexer.hydrate_chapter","jeehub.volumes.index_books"):
                 stack.enter_context(patch(name,return_value=0))
             stack.enter_context(patch("jeehub.volumes.book_candidates",return_value=[("book",)]))
-            stack.enter_context(patch("jeehub.volumes.audit_primary",return_value=True))
-            ready=stack.enter_context(patch("jeehub.volumes.ready_for_books",return_value=True))
+            ready=stack.enter_context(patch("jeehub.volumes.primary_ready",return_value=True))
             stack.enter_context(patch("jeehub.indexer.verify_question",side_effect=lambda db,r:dict(r)))
             result=select(self.db,date(2030,1,1),"Physics",[],{"Physics":"Kinematics"},needed=5)
             return result,ready.called

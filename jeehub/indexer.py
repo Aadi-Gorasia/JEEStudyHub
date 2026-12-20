@@ -305,7 +305,9 @@ def hydrate_chapter(db,chapter,subject,goal=35,max_pages=100):
       FROM questions q JOIN documents d ON d.hash=q.doc
       WHERE q.chapter=? AND d.subject=? AND d.state IN ('ready','indexing')
       AND d.kind IN ('module','dpp','practice')
-      GROUP BY q.doc,q.page ORDER BY CASE d.kind WHEN 'dpp' THEN 0 WHEN 'practice' THEN 1 ELSE 2 END,n DESC,q.page
+      GROUP BY q.doc,q.page ORDER BY CASE d.kind WHEN 'dpp' THEN 0 WHEN 'practice' THEN 1 ELSE 2 END,
+      CASE WHEN EXISTS(SELECT 1 FROM verified_pages v WHERE v.doc=q.doc AND v.page=q.page)
+      THEN 1 ELSE 0 END,n DESC,q.page
       LIMIT ?""",(chapter,subject,max_pages)).fetchall()
     usable=0
     for row in rows:
