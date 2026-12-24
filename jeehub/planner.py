@@ -143,6 +143,9 @@ def select(db, day, subject, tests, homework, needed=20, override=None, allow_bo
     for r in exact:
         if len(picked)>=needed:break
         if r["kind"]=="module":add(r,"Upcoming test chapter" if exam_selected else "Current homework chapter")
+    for r in exact:
+        if len(picked)>=needed:break
+        if r["kind"]=="dpp":add(r,"Chapter DPP")
     # Related practice is labeled explicitly and never presented as the exact homework.
     for r in rows:
         if len(picked)>=needed:break
@@ -189,12 +192,14 @@ def build(day=None):
                 target=(23 if i<2 else 22) if len(subjects)==3 and urgent else (24 if len(subjects)==1 else 20)
                 chosen=select(db,day,subject,tests,homework,needed=target)
                 if len(chosen)<20:
-                    candidates=db.execute("""SELECT q.chapter,count(*) n FROM questions q
+                    candidates=db.execute("""SELECT q.chapter,d.kind,count(*) n FROM questions q
                       JOIN documents d ON d.hash=q.doc LEFT JOIN assigned a ON a.question=q.id
                       JOIN verified_pages vp ON vp.doc=q.doc AND vp.page=q.page
-                      WHERE d.subject=? AND d.kind='module' AND d.state IN ('ready','indexing','catalogued')
+                      WHERE d.subject=? AND d.kind IN ('module','dpp','practice')
+                      AND d.state IN ('ready','indexing','catalogued')
                       AND a.question IS NULL AND q.chapter IS NOT NULL
-                      GROUP BY q.chapter HAVING count(*)>=20 ORDER BY n DESC""",(subject,)).fetchall()
+                      GROUP BY q.chapter,d.kind HAVING count(*)>=20
+                      ORDER BY CASE WHEN d.kind='dpp' THEN 0 ELSE 1 END,n DESC""",(subject,)).fetchall()
                     tried=set()
                     for candidate in candidates:
                         chapter=candidate["chapter"]
@@ -203,8 +208,8 @@ def build(day=None):
                         if chapter in {q.get("chapter") for q in chosen}:continue
                         alternative=select(db,day,subject,[],{},target,override=chapter)
                         if len(alternative)>=20:
-                            chosen=[{**q,"reason":"Backlog revision"} for q in alternative]
-                            fallback_warnings.append(f"{subject}: target source unavailable, using {chapter} revision")
+                            chosen=alternative
+                            fallback_warnings.append(f"{subject}: target chapter exhausted; using verified {chapter} questions")
                             break
                         if len(tried)>=5:break
                 if len(chosen)<20:

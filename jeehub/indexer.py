@@ -81,6 +81,26 @@ def answer_page(lines):
 def regions(lines):
     """Find numbered stems in each column and stop before the next stem."""
     if not lines or answer_page(lines):return []
+    # Some worksheets print each question number alone at the left edge and
+    # place its stem on the same baseline several points to the right.
+    paired=set();merged=[]
+    for i,line in enumerate(lines):
+        m=re.fullmatch(r"\s*(?:Q(?:uestion)?[.\s]*)?(\d{1,3})[.)]\s*",line["text"],re.I)
+        if not m or line.get("confidence",1)<.55:continue
+        candidates=[(j,nxt) for j,nxt in enumerate(lines) if j!=i
+                    and j not in paired
+                    and abs(nxt["box"][1]-line["box"][1])<.012
+                    and line["box"][2]<=nxt["box"][0]<line["box"][2]+.10
+                    and len(nxt["text"].strip())>=8]
+        if not candidates:continue
+        j,nxt=min(candidates,key=lambda item:item[1]["box"][0])
+        paired.update((i,j))
+        merged.append({"text":m[1]+". "+nxt["text"],
+          "box":[line["box"][0],min(line["box"][1],nxt["box"][1]),
+                 nxt["box"][2],max(line["box"][3],nxt["box"][3])],
+          "confidence":min(line.get("confidence",1),nxt.get("confidence",1)),
+          "column":nxt.get("column")})
+    lines=[line for i,line in enumerate(lines) if i not in paired]+merged
     starts=[]
     for line in lines:
         m=LABEL.match(line["text"])
@@ -127,7 +147,7 @@ def regions(lines):
             text=" ".join(l["text"] for l in content)
             stem=LABEL.match(line["text"]).group(2)
             options=len(re.findall(r"\([a-d]\)",text,re.I))
-            strong=re.search(r"\b(which|what|find|calculate|determine|select|choose|given|how|value|number|equation|correct|following|equal|equals|then|is|are)\b|\?",stem,re.I)
+            strong=re.search(r"\b(which|what|find|calculate|determine|select|choose|given|how|value|number|equation|correct|following|equal|equals|then|is|are|draw|construct|sketch|write|derive|prove|explain|show|state|give|list|match|arrange)\b|\?",stem,re.I)
             if re.match(r"^\([a-d]\)",stem,re.I):continue
             if len(text)<24 or not (strong or options>=2) or KEY.match(stem.strip()):continue
             # End at the last recognized line plus a small margin.
@@ -293,8 +313,26 @@ def verify_question(db,row):
         db.commit()
     b=json.loads(row["box"])
     candidates=[r for r in found if r[0]==row["number"] and abs(r[1][1]-b[1])<.055]
-    if not candidates:return None
-    n,box,text=min(candidates,key=lambda r:abs(r[1][1]-b[1]))
+    if candidates:
+        n,box,text=min(candidates,key=lambda r:abs(r[1][1]-b[1]))
+    else:
+        # Tesseract sometimes drops tiny standalone numerals from a worksheet
+        # even while independently reading the complete question stem.
+        from difflib import SequenceMatcher
+        import string
+        with pymupdf.open(row["path"]) as pdf:
+            lines=image_lines(pdf[row["page"]-1],row["kind"]=="module" and Path(row["path"]).is_relative_to(MODULES))
+        normalize=lambda t:"".join(ch.lower() for ch in t if ch.isalnum())
+        source=normalize(re.split(r"\s*\([A-Da-d]\)",row["text"],1)[0])
+        matches=[]
+        for line in lines:
+            if abs(line["box"][1]-b[1])>.015 or line["box"][0]>b[0]+.14:continue
+            visible=normalize(line["text"])
+            score=SequenceMatcher(None,source,visible,autojunk=False).ratio()
+            if len(visible)>=24 and score>=.82:matches.append((score,line))
+        if not matches:return None
+        _,line=max(matches,key=lambda x:x[0])
+        box=b;text=row["text"]
     with pymupdf.open(row["path"]) as pdf:
         box=trim_rule(pdf[row["page"]-1],box)
     return {**dict(row),"box":json.dumps(box),"text":text,"fingerprint":fingerprint(text)}
