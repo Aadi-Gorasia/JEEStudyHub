@@ -151,6 +151,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             url=urlparse(self.path);p=url.path
             if p=="/api/status":return self.send(200,status())
+            if p=="/api/agent/recent":
+                from .agent import recent
+                return self.send(200,recent())
+            if p.startswith("/api/agent/run/"):
+                from .agent import get
+                return self.send(200,get(p.rsplit("/",1)[-1]))
             if p in ("/","/app.js","/style.css","/sw.js","/manifest.webmanifest","/icon.svg"):
                 f=WEB/({"/":"index.html"}.get(p,p[1:]))
             elif p in ("/fonts/FiraSansCondensed-Light.ttf","/fonts/FiraSansCondensed-Regular.ttf",
@@ -253,6 +259,13 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(body or b"{}")
             if url.path=="/api/action":return self.send(200,launch(data.get("action")))
             if url.path=="/api/ask":return self.send(200,ask(data.get("question")))
+            if url.path=="/api/agent/start":
+                from .agent import start
+                return self.send(200,start(data.get("question")))
+            if url.path=="/api/agent/approve":
+                from .agent import approve
+                if not isinstance(data.get("accept"),bool):raise ValueError("Choose approve or decline")
+                return self.send(200,approve(data.get("id"),data["accept"]))
             if url.path=="/api/typeset/review":
                 from .typeset import review
                 review(data.get("revision"),data.get("decision"),data.get("reviewed"))

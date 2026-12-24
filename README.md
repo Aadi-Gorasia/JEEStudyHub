@@ -92,3 +92,9 @@ A PDF edit is evidence of changes, not proof of correctness. Automatic routing t
 The dashboard is intended for a trusted private Tailscale network. The private HTTPS address supports the offline service worker. Plain HTTP does not. It has same-origin checks for changes and no public authentication layer. Do not port-forward it. The repository contains code only and excludes credentials, databases and student documents.
 
 If a packet is blocked, inspect the planner status and index errors in the dashboard and local logs. The previous published version is preserved when rebuilding. The system retries scheduled jobs after transient failures. Source files and submissions are never deleted by the scheduler.
+
+### Local study assistant
+
+Open **Ask** in the dashboard. The assistant reads the hub's local timetable, teacher homework references, packet records, job status and workflow logs. It can run the existing collection, indexing, planning, review, transfer and notes workflows. Requests run in the background and show their activity in Ask. Common lookups and packet creation use the local records directly for faster responses. Other requests use the configured local Ollama model at `127.0.0.1:11434` (default `qwen2.5:3b`).
+
+Focus changes, timetable edits and replacement of an existing packet require approval in Ask. Replaced packets are retained by the planner. A submitted packet cannot be rebuilt. The assistant can operate the study workflows, but it cannot edit application code or run arbitrary shell commands. If a source is missing or the planner cannot build a valid packet, it reports the failure for investigation. Teacher homework references alone do not establish completion.

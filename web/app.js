@@ -161,7 +161,54 @@ async function action(name){
 }
 document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>action(b.dataset.action));
 $('focusForm').onsubmit=async e=>{e.preventDefault();try{await req('/api/focus',{subject:$('focus').value});notice('Focus saved.')}catch(e){notice(e.message)}};
-$('askForm').onsubmit=async e=>{e.preventDefault();$('answer').hidden=false;$('answer').textContent='Asking Ollama…';try{$('answer').textContent=(await req('/api/ask',{question:$('question').value})).answer}catch(e){$('answer').textContent=e.message}};
+let agentPoll=null,agentActive=null;
+function agentCard(r){
+ const box=$('agentThread');box.replaceChildren();
+ const card=el('article','agent-run');
+ card.append(el('h3','',r.question));
+ card.append(el('div','agent-answer',r.answer||({queued:'Waiting for the local assistant…',running:'Ollama is working…'}[r.state]||r.state)));
+ if(r.trace&&r.trace.length){
+   const d=el('details'),summary=el('summary','','Activity · '+r.trace.length+' steps');d.append(summary);
+   for(const t of r.trace)d.append(el('div','',t.detail));card.append(d);
+ }
+ if(r.state==='approval'&&r.proposal){
+   const p=r.proposal,area=el('div','agent-proposal');
+   const description=p.kind==='focus'?'Tomorrow’s focus: '+p.subject:
+     p.kind==='rebuild'?'Replace packet for '+p.day+' (previous version retained)':
+     'Timetable: '+[p.event.day,p.event.kind,p.event.subject,p.event.topic,p.event.start,p.event.end].filter(Boolean).join(' · ');
+   area.append(el('b','',description),el('div','',p.reason||'Review this change.'));
+   const actions=el('div','agent-actions');
+   for(const accept of [true,false]){
+     const b=el('button',accept?'primary':'',accept?'Approve':'Decline');b.type='button';
+     b.onclick=async()=>{b.disabled=true;try{await req('/api/agent/approve',{id:r.id,accept});pollAgent(r.id)}catch(e){notice(e.message);b.disabled=false}};
+     actions.append(b);
+   }
+   area.append(actions);card.append(area);
+ }
+ box.append(card);
+}
+async function pollAgent(id){
+ clearTimeout(agentPoll);agentActive=id;
+ try{
+   const r=await req('/api/agent/run/'+id);if(agentActive!==id)return;
+   agentCard(r);
+   if(['queued','running'].includes(r.state))agentPoll=setTimeout(()=>pollAgent(id),1800);
+   else loadAgentRecent();
+ }catch(e){notice(e.message);if(agentActive===id)agentPoll=setTimeout(()=>pollAgent(id),5000)}
+}
+async function loadAgentRecent(){
+ try{
+   const rows=await req('/api/agent/recent'),box=$('agentRecent');box.replaceChildren();
+   if(!rows.length)empty(box,'No requests yet.');
+   for(const r of rows){const b=el('button','',r.question+' · '+r.state);b.type='button';b.onclick=()=>pollAgent(r.id);box.append(b)}
+ }catch{}
+}
+$('askForm').onsubmit=async e=>{
+ e.preventDefault();const q=$('question').value.trim();if(!q)return;
+ try{const r=await req('/api/agent/start',{question:q});$('question').value='';pollAgent(r.id)}catch(e){notice(e.message)}
+};
+document.querySelectorAll('#agentExamples button').forEach(b=>b.onclick=()=>{$('question').value=b.textContent;$('question').focus()});
+loadAgentRecent();
 $('uploadForm').onsubmit=async e=>{e.preventDefault();try{let r=await req('/api/upload?day='+$('uploadDay').value,$('file').files[0],true);notice('Saved to '+r.state+' · '+r.marked+'/'+r.total);refresh()}catch(e){notice(e.message)}};
 $('confirmForm').onsubmit=async e=>{e.preventDefault();if(!confirm('Mark this packet complete?'))return;try{await req('/api/confirm',{day:$('confirmDay').value});notice('Marked complete.');refresh()}catch(e){notice(e.message)}};
 $('loadMarks').onclick=async()=>{try{markDay=$('markDay').value;let qs=await req('/api/questions?day='+markDay);$('marks').replaceChildren();qs.forEach((q,i)=>{

@@ -48,7 +48,19 @@
 <section data-pane="system" hidden><h2>Workflow status</h2><div id="jobDetail"></div><p id="index" class="muted"></p><div class="panelactions"><button data-action="collect" class="quiet">Check Telegram</button><button data-action="index" class="quiet">Index files</button></div>
 <button id="runDoctor" class="quiet">Run local diagnostics</button><div id="doctorResults"></div>
 <h2>Find material</h2><form id="materialSearch"><input id="materialQuery" placeholder="Search titles"><button class="quiet">Search</button></form><div id="materials"></div></section>
-<section data-pane="assistant" hidden><h2>Ask local Ollama</h2><form id="askForm"><input id="question" placeholder="Ask about your study plan" maxlength="1000" required><button class="primary">Ask</button></form><div id="answer" class="answer" hidden></div></section>
+<section data-pane="assistant" hidden>
+<h2>Study assistant</h2>
+<p class="muted">Ask about homework, tests or packets. Ask it to check a failure or run a workflow. Changes to your timetable or published packets need your approval.</p>
+<div id="agentExamples" class="agent-examples">
+<button type="button">Why is tomorrow's packet missing?</button>
+<button type="button">What homework is pending?</button>
+<button type="button">Show my upcoming tests</button>
+<button type="button">Focus tomorrow on Physics</button>
+</div>
+<div id="agentThread" aria-live="polite"></div>
+<form id="askForm"><input id="question" placeholder="Ask or request an action…" maxlength="1500" required><button class="primary">Send</button></form>
+<details><summary>Recent requests</summary><div id="agentRecent"></div></details>
+</section>
 </div></dialog>
 <dialog id="eventDialog"><form id="eventForm"><h2>Edit timetable</h2><input id="eventId" type="hidden"><label>Date <input id="eventDate" type="date" required></label><label>Type <select id="eventKind"><option value="class">Class</option><option value="test">Test</option><option value="no_class">No class</option></select></label><label>Subject <select id="eventSubject"><option value="">General</option><option>Physics</option><option>Chemistry</option><option>Mathematics</option></select></label><label>Topic <input id="eventTopic"></label><label>Start <input id="eventStart" type="time"></label><label>End <input id="eventEnd" type="time"></label><button class="primary">Save</button><button type="button" id="cancelEvent" class="quiet">Cancel</button></form></dialog>
 <script src="/app.js"></script></body></html>

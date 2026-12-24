@@ -1,4 +1,4 @@
-const VERSION='study-hub-v5';
+const VERSION='study-hub-v6';
 const SHELL=['/','/style.css','/app.js','/manifest.webmanifest','/icon.svg',
  '/fonts/FiraSansCondensed-Light.ttf','/fonts/FiraSansCondensed-Regular.ttf','/fonts/FiraSansCondensed-Medium.ttf'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(VERSION).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
