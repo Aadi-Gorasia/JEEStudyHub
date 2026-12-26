@@ -1,5 +1,7 @@
 # JEE Study Hub
 
+> **Successor to JEEPrepAgent.** I moved to Study Hub to bring the earlier packet generator and the expanding indexing, verification, review and planning workflows into one maintainable workspace. The [archived JEEPrepAgent](https://github.com/Aadi-Gorasia/JEEPrepAgent) preserves the earlier implementation.
+
 A local study workspace for macOS. It collects Telegram documents, indexes question sources, plans daily packets around dated tests and homework, and serves a private dashboard over Tailscale.
 
 ## Daily operation
