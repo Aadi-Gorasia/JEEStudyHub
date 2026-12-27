@@ -177,6 +177,8 @@ def build(day=None):
     with lock("publish"):
         db=connect()
         try:
+            existing=db.execute("SELECT path FROM packets WHERE day=?",(day.isoformat(),)).fetchone()
+            if existing and Path(existing[0]).is_file():return {"state":"existing","path":existing[0]}
             recover(db)
             existing=db.execute("SELECT path FROM packets WHERE day=?",(day.isoformat(),)).fetchone()
             if existing and Path(existing[0]).is_file():return {"state":"existing","path":existing[0]}
@@ -278,13 +280,19 @@ def repair_rebuild():
         journal.unlink(missing_ok=True)
 
 def tick():
-    repair_rebuild()
+    try:
+        repair_rebuild()
+    except RuntimeError as exc:
+        if "already running" not in str(exc):raise
+        return [{"state":"pending","reason":str(exc)}]
     db=connect()
     try:
         clock=now();today=clock.date()
         start=setting(db,"start_day",str(today))
         days=[today] if str(today)>=start else []
-        if clock.hour>=20 and str(today+timedelta(days=1))>=start:
+        # Keep tomorrow staged whenever the Mac is awake. A sleeping or
+        # discharged Mac cannot run the overnight calendar job.
+        if str(today+timedelta(days=1))>=start:
             days.append(today+timedelta(days=1))
         results=[]
         for day in days:
@@ -303,6 +311,12 @@ def tick():
             except Exception as exc:
                 job(db,"planner","attention",f"{day}: {exc}")
                 results.append({"state":"pending","day":str(day),"reason":str(exc)})
+        readiness=[]
+        for day in (today,today+timedelta(days=1)):
+            row=db.execute("SELECT path FROM packets WHERE day=?",(str(day),)).fetchone()
+            readiness.append(str(day)+(": ready" if row and Path(row[0]).is_file() else ": missing"))
+        missing=any(x.endswith(": missing") for x in readiness)
+        job(db,"readiness","attention" if missing else "ok"," · ".join(readiness))
         try:
             from .typeset import apply_nightly
             apply_nightly()
