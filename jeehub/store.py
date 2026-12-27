@@ -14,7 +14,7 @@ HOME = Path(os.environ.get("JEEHUB_HOME", str(Path.home() / "Study/JEE Prep/Stud
 STUDY = HOME.parent
 ARCHIVE = STUDY / "BT Telegram Import"
 MODULES = STUDY / "Modules"
-PRIVATE = Path.home() / "Library/Application Support/JEEStudyHub"
+PRIVATE = Path(os.environ.get("JEEHUB_PRIVATE", str(Path.home() / "Library/Application Support/JEEStudyHub"))).expanduser()
 DB = HOME / "hub.sqlite3"
 
 def now():

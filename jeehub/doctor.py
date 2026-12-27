@@ -49,11 +49,23 @@ def run():
         free=shutil.disk_usage(HOME).free
         add("Storage","ok" if free>=2*1024**3 else "attention",f"{free/1024**3:.1f} GB free")
     except OSError:add("Storage","attention","Study directory unavailable")
-    try:
-        p=subprocess.run(["/bin/launchctl","list"],capture_output=True,text=True,timeout=5)
-        for name in ("dashboard","planner","collector","index","review","transfer","notes","typeset","math-reader","vision-drafts","figure-trace"):
-            label="com.aadigorasia.jeestudyhub."+name
-            add(name,"ok" if label in p.stdout.split() else "attention",
-                "Launch job registered" if label in p.stdout.split() else "Launch job missing")
-    except (OSError,subprocess.TimeoutExpired):add("Launch jobs","attention","Cannot inspect launchd")
+    if sys.platform.startswith("linux"):
+        units={"dashboard":"jeehub-dashboard.service",**{
+            name:"jeehub-"+name+".timer" for name in
+            ("collect","index","plan","review","transfer","notes","typeset","math-reader",
+             "vision-drafts","figure-trace","answer-refs")}}
+        for name,unit in units.items():
+            try:
+                p=subprocess.run(["systemctl","is-active",unit],capture_output=True,text=True,timeout=5)
+                add(name,"ok" if p.returncode==0 else "attention",p.stdout.strip() or "Unavailable")
+            except (OSError,subprocess.TimeoutExpired):
+                add(name,"attention","Cannot inspect systemd")
+    else:
+        try:
+            p=subprocess.run(["/bin/launchctl","list"],capture_output=True,text=True,timeout=5)
+            for name in ("dashboard","planner","collector","index","review","transfer","notes","typeset","math-reader","vision-drafts","figure-trace"):
+                label="com.aadigorasia.jeestudyhub."+name
+                add(name,"ok" if label in p.stdout.split() else "attention",
+                    "Launch job registered" if label in p.stdout.split() else "Launch job missing")
+        except (OSError,subprocess.TimeoutExpired):add("Launch jobs","attention","Cannot inspect launchd")
     return {"scope":"Local readiness checks only","checks":checks}

@@ -10,7 +10,7 @@ from pathlib import Path
 from .store import HOME, connect, job, lock, now, setting
 from .review import inspect_upload
 
-TS=next((p for p in ("/usr/local/bin/tailscale","/opt/homebrew/bin/tailscale",
+TS=shutil.which("tailscale") or next((p for p in ("/usr/local/bin/tailscale","/opt/homebrew/bin/tailscale",
                       "/Applications/Tailscale.app/Contents/MacOS/Tailscale") if Path(p).is_file()),None)
 
 def command(args,timeout=60):

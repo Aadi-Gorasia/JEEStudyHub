@@ -1,0 +1,17 @@
+[Unit]
+Description=JEE Study Hub private dashboard
+After=network-online.target ollama.service
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@BASE@/app
+EnvironmentFile=@BASE@/hub.env
+ExecStart=@BASE@/app/.venv/bin/python -m jeehub serve --host 127.0.0.1 --port 8765
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=JEE Study Hub worker %i
+After=network-online.target ollama.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@BASE@/app
+EnvironmentFile=@BASE@/hub.env
+ExecStart=@BASE@/app/.venv/bin/python -m jeehub %i
+TimeoutStartSec=3600
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=true
