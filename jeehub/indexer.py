@@ -341,8 +341,10 @@ def hydrate_chapter(db,chapter,subject,goal=35,max_pages=100):
     """Index visible question stems on relevant pages, including scan-only questions."""
     rows=db.execute("""SELECT q.doc,q.page,d.path,d.kind,count(*) n
       FROM questions q JOIN documents d ON d.hash=q.doc
-      WHERE q.chapter=? AND d.subject=? AND d.state IN ('ready','indexing')
+      WHERE q.chapter=? AND d.subject=? AND d.state IN ('ready','indexing','catalogued')
       AND d.kind IN ('module','dpp','practice')
+      AND NOT EXISTS (SELECT 1 FROM assigned a WHERE a.question=q.id
+        OR (q.fingerprint<>'' AND a.fingerprint=q.fingerprint))
       GROUP BY q.doc,q.page ORDER BY CASE d.kind WHEN 'dpp' THEN 0 WHEN 'practice' THEN 1 ELSE 2 END,
       CASE WHEN EXISTS(SELECT 1 FROM verified_pages v WHERE v.doc=q.doc AND v.page=q.page)
       THEN 1 ELSE 0 END,n DESC,q.page

@@ -211,7 +211,6 @@ def build(day=None):
                 if len(chosen)<20:
                     candidates=db.execute("""SELECT q.chapter,d.kind,count(*) n FROM questions q
                       JOIN documents d ON d.hash=q.doc LEFT JOIN assigned a ON a.question=q.id
-                      JOIN verified_pages vp ON vp.doc=q.doc AND vp.page=q.page
                       WHERE d.subject=? AND d.kind IN ('module','dpp','practice')
                       AND d.state IN ('ready','indexing','catalogued')
                       AND a.question IS NULL AND q.chapter IS NOT NULL
@@ -223,10 +222,14 @@ def build(day=None):
                         if chapter in tried:continue
                         tried.add(chapter)
                         if chapter in {q.get("chapter") for q in chosen}:continue
+                        # Candidate counts include scanned pages not yet verified.
+                        # Check those pages before rejecting a viable chapter.
+                        from .indexer import hydrate_chapter
+                        hydrate_chapter(db,chapter,subject,goal=80,max_pages=30)
                         alternative=select(db,day,subject,[],{},target,override=chapter)
                         if len(alternative)>=20:
                             chosen=alternative
-                            fallback_warnings.append(f"{subject}: target chapter exhausted; using verified {chapter} questions")
+                            fallback_warnings.append(f"{subject}: insufficient verified target questions; using verified {chapter} questions")
                             break
                         if len(tried)>=5:break
                 if len(chosen)<20:
