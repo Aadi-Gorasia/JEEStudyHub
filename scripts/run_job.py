@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 
-LIMITS={"plan":300,"index":900,"notes":600,"collect":600,"answer-refs":1800}
+LIMITS={"plan":1800,"index":900,"notes":600,"collect":600,"answer-refs":1800}
 
 def main():
     command=sys.argv[1]

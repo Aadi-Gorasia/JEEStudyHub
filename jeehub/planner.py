@@ -188,6 +188,21 @@ def build(day=None):
             focus=setting(db,"focus:"+day.isoformat(),"All subjects")
             subjects=SUBJECTS if focus=="All subjects" else (focus,)
             for i,subject in enumerate(subjects):
+                # Prepare the actual test/homework chapter before falling back.
+                # The index worker may not have reached its scanned pages yet.
+                from .indexer import hydrate_chapter
+                exam=next((topic_match(e["topic"],subject) or e["topic"] for e in tests
+                           if e["subject"]==subject),None)
+                target=exam or homework.get(subject)
+                if target:
+                    available=db.execute("""SELECT count(*) FROM questions q
+                      JOIN documents d ON d.hash=q.doc
+                      JOIN verified_pages v ON v.doc=q.doc AND v.page=q.page
+                      LEFT JOIN assigned a ON a.question=q.id
+                      WHERE d.subject=? AND q.chapter=? AND a.question IS NULL
+                      AND d.kind IN ('module','dpp','practice')""",(subject,target)).fetchone()[0]
+                    if available<25:
+                        hydrate_chapter(db,target,subject,goal=80,max_pages=20)
                 urgent=any(e["subject"]==subject for e in tests)
                 target=(23 if i<2 else 22) if len(subjects)==3 and urgent else (24 if len(subjects)==1 else 20)
                 chosen=select(db,day,subject,tests,homework,needed=target)
