@@ -18,6 +18,9 @@
 <section class="card"><div class="eyebrow">TEST CALENDAR</div><h2>Upcoming tests</h2><div id="tests" class="list"></div></section>
 <section class="card wide"><div class="eyebrow">TIMETABLE</div><h2>This week</h2><div id="week" class="week"></div></section>
 <section class="card"><div class="eyebrow">TEACHER ASSIGNMENTS</div><h2>Latest homework</h2><div id="homework" class="list"></div></section>
+<section id="archiveCard" class="card wide" hidden><div class="eyebrow">SOURCE LIBRARY</div>
+<h2>Study archive</h2><form id="archiveSearch"><input id="archiveQuery" placeholder="Find a source file"><button class="primary">Search</button></form>
+<div id="archiveResults" class="list"></div><button id="archiveMore" hidden>More files</button></section>
 <section class="card"><div class="eyebrow">STUDY ASSISTANT</div><h2>Ask the desk</h2><p class="muted">Search the snapshot instantly or send a request to your Ollama agent.</p><form id="lookup"><input id="query" placeholder="What’s my next test?" required maxlength="1500"><button class="primary" value="find">Find</button><button value="ask">Ask Ollama</button></form><div id="result" class="answer" role="status"></div><div id="requests" class="list"></div></section>
 <section class="card wide"><div class="eyebrow">PLANNING</div><h2>Change the plan</h2><p id="syncStatus" class="muted">Connecting to private storage…</p>
 <form id="focusForm"><label>Tomorrow’s focus <select id="focus"><option>All subjects</option><option>Physics</option><option>Chemistry</option><option>Mathematics</option></select></label><button class="primary">Save focus</button></form>

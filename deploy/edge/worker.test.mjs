@@ -120,3 +120,30 @@ test('cloud submission upload, review access and incomplete review guard',async(
  assert.equal((await req('/v1/review/packet/'+day,'GET',env.COLLECTOR_TOKEN)).status,200);
  assert.equal((await req('/v1/review/record','POST',env.COLLECTOR_TOKEN,{submission:id,items:[],done:true})).status,400);
 });
+test('private archive parts, checksums, manifest and retrieval',async()=>{
+ const {createHash}=await import('node:crypto');
+ const env=setup();env.COLLECTOR_TOKEN='collector-'.repeat(5);env.DESK_TOKEN='desk-'.repeat(10);
+ const objects=new Map(),digest=b=>createHash('sha256').update(b).digest('hex');
+ env.ARCHIVE={
+  async put(k,data,opts={}){
+   const b=Buffer.from(await new Response(data).arrayBuffer()),sum=digest(b);
+   if(opts.sha256&&sum!==opts.sha256)throw Error('Checksum mismatch');
+   objects.set(k,b);return {size:b.length};
+  },
+  async head(k){const b=objects.get(k);return b?{size:b.length,checksums:{sha256:Buffer.from(digest(b),'hex')}}:null;},
+  async get(k){const b=objects.get(k);return b?{body:new Response(b).body,json:async()=>JSON.parse(b.toString())}:null;}
+ };
+ const content=Buffer.from('example archive bytes'),hash=digest(content);
+ async function req(path,method,token,body,headers={}){
+  return worker.fetch(new Request('https://test'+path,{method,headers:{Authorization:'Bearer '+token,...headers},
+   ...(body?{body}: {})}),env);
+ }
+ assert.equal((await req('/v1/archive/status','GET',env.DESK_TOKEN)).status,200);
+ assert.equal((await req('/v1/archive/'+ 'a'.repeat(64)+'/part/0','PUT',env.DESK_TOKEN,'x')).status,401);
+ const part='/v1/archive/'+hash+'/part/0';
+ assert.equal((await req(part,'PUT',env.COLLECTOR_TOKEN,content,{'Content-Length':String(content.length),'X-Part-SHA256':hash})).status,200);
+ const commit=JSON.stringify({size:content.length,names:['Study/example.pdf'],parts:[{size:content.length,sha256:hash}]});
+ assert.equal((await req('/v1/archive/'+hash+'/commit','POST',env.COLLECTOR_TOKEN,commit)).status,200);
+ const result=await req('/v1/archive/'+hash,'GET',env.COLLECTOR_TOKEN);
+ assert.equal(Buffer.from(await result.arrayBuffer()).toString(),content.toString());
+});

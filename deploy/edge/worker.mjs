@@ -3,6 +3,7 @@ import {dashboard} from './dashboard.mjs';
 import {extractOne} from './extract.mjs';
 import {collectorAPI} from './collector-api.mjs';
 import {reviewAPI} from './review-api.mjs';
+import {archiveAPI} from './archive-api.mjs';
 const SUBJECTS=['Physics','Chemistry','Mathematics'];
 const KINDS=['module','dpp','practice','book'];
 const dayRE=/^\d{4}-\d{2}-\d{2}$/;
@@ -202,18 +203,26 @@ async function fetchAPI(req,env){
   headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
    'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
    'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'"}});
- const collectorRoute=(method==='GET'&&(['/v1/collect/state','/v1/collect/events','/v1/review/pending'].includes(path)||
+ const collectorRoute=(method==='GET'&&(['/v1/collect/state','/v1/collect/events','/v1/collect/unarchived','/v1/review/pending'].includes(path)||
   /^\/v1\/review\/packet\/\d{4}-\d{2}-\d{2}$/.test(path)||
   /^\/v1\/submission\/\d{4}-\d{2}-\d{2}:[a-f0-9]{64}\/\d{1,3}$/.test(path)||
   /^\/v1\/pdf\/\d{4}-\d{2}-\d{2}$/.test(path)&&url.searchParams.get('type')!=='answers'))||
-  (method==='POST'&&['/v1/collect/message','/v1/collect/progress','/v1/collect/page','/v1/events','/v1/review/record','/v1/review/attention','/v1/review/solve','/v1/read'].includes(path));
+  (method==='POST'&&['/v1/collect/message','/v1/collect/archived','/v1/collect/progress','/v1/collect/page','/v1/events','/v1/review/record','/v1/review/attention','/v1/review/solve','/v1/read'].includes(path));
  const deskRoute=(method==='GET'&&(['/v1/desk','/v1/events','/v1/status'].includes(path)||/^\/v1\/(pdf|report|packet)\/\d{4}-\d{2}-\d{2}$/.test(path)))||
   (method==='POST'&&(['/v1/ask','/v1/events','/v1/submission'].includes(path)||/^\/v1\/(focus|plan|report)\/\d{4}-\d{2}-\d{2}$/.test(path)));
  const submissionPath=/^\/v1\/submission\/\d{4}-\d{2}-\d{2}:[a-f0-9]{64}\/(\d{1,3}|finish)$/.test(path);
+ const deskArchive=method==='GET'&&(/^\/v1\/archive\/(?:status|catalog|[a-f0-9]{64})$/.test(path));
  const deskUpload=submissionPath&&(method==='PUT'||method==='POST');
+ const archiveRoute=/^\/v1\/archive\/(?:status|[a-f0-9]{64}(?:\/(?:part\/\d{1,5}|commit|meta))?)$/.test(path);
  if(!await authorized(req,env)&&!(collectorRoute&&await authorized(req,env,'COLLECTOR_TOKEN'))&&
-   !( (deskRoute||deskUpload||method==='GET'&&/^\/v1\/review\/status\/\d{4}-\d{2}-\d{2}$/.test(path)) && await authorized(req,env,'DESK_TOKEN')))
+   !(path.startsWith('/v1/archive/')&&await authorized(req,env,'COLLECTOR_TOKEN'))&&
+   !( (deskRoute||deskUpload||deskArchive||method==='GET'&&/^\/v1\/review\/status\/\d{4}-\d{2}-\d{2}$/.test(path)) && await authorized(req,env,'DESK_TOKEN')))
   return json({error:'Unauthorized'},401);
+ if(path.startsWith('/v1/archive/')){
+  if(!await authorized(req,env)&&!(deskArchive&&await authorized(req,env,'DESK_TOKEN'))&&!(archiveRoute&&await authorized(req,env,'COLLECTOR_TOKEN')))
+   return json({error:'Unauthorized'},401);
+  return archiveAPI(req,env,path);
+ }
  if(path.startsWith('/v1/submission')||path.startsWith('/v1/review/')&&path!=='/v1/review/solve'){const response=await reviewAPI(req,env,path);if(response)return response;}
  if(path.startsWith('/v1/collect/')){const response=await collectorAPI(req,env,path);if(response)return response;}
  if(method==='GET'&&path==='/v1/desk'){

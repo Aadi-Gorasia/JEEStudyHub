@@ -88,3 +88,10 @@ CREATE TABLE IF NOT EXISTS review_items(
  submission TEXT NOT NULL, question TEXT NOT NULL, body TEXT NOT NULL,
  PRIMARY KEY(submission,question)
 );
+
+CREATE TABLE IF NOT EXISTS archive_files(
+ sha256 TEXT PRIMARY KEY,size INTEGER NOT NULL,names TEXT NOT NULL,updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS collector_archives(
+ key TEXT PRIMARY KEY,sha256 TEXT NOT NULL,updated TEXT NOT NULL
+);

@@ -56,3 +56,23 @@ Run `node --test deploy/edge/worker.test.mjs`. The Python tests use
 Wrangler against the intended account and database. Schema changes must be
 applied before deployment. SQL exports contain private study data and must
 remain outside the repository.
+
+## Private archive migration
+
+The archive inventory covers the study library, Telegram imports, packet
+outputs, submissions and reports. A sanitized SQLite snapshot excludes runtime
+settings, job records and agent-run logs. Credentials and model files are not
+included. The current inventory is approximately 11.79 GiB after deduplication.
+
+R2 must be activated by the account owner and a private Standard bucket named
+`jee-study-hub-archive` must exist. R2 has usage-based charges above its free
+allowance. Once activated, deploy with
+`wrangler deploy --config deploy/edge/wrangler.archive.toml`, then run
+`.venv/bin/python scripts/migrate_cloud_archive.py --upload --max-gib 14`.
+The uploader checks each part against its SHA-256 and verifies the remote
+manifest. It resumes from existing verified parts and never deletes local files.
+The hosted collector archives newly received Telegram attachments after the
+binding is available. Keep the archive configuration for future deployments
+so the binding is retained.
+
+Never commit the private inventory, SQLite snapshot or credentials.

@@ -16,6 +16,35 @@ def api(path,data=None):
     req=urllib.request.Request(url+path,data=json.dumps(data).encode() if data is not None else None,headers=headers)
     with urllib.request.urlopen(req,timeout=120) as r:return json.load(r)
 
+def archive_request(path,method="GET",data=None,headers=None):
+    url=os.environ["JEEHUB_EDGE_URL"].rstrip("/")+path
+    h={"Authorization":"Bearer "+os.environ["JEEHUB_EDGE_TOKEN"],
+       "User-Agent":"JEEStudyHub-Collector/1.0",**(headers or {})}
+    req=urllib.request.Request(url,data=data,headers=h,method=method)
+    with urllib.request.urlopen(req,timeout=180) as r:return r.headers,r.read()
+
+def archive_file(path,name):
+    import hashlib
+    total=hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda:f.read(1024*1024),b""):total.update(chunk)
+    digest=total.hexdigest();parts=[]
+    with path.open("rb") as f:
+        for i,chunk in enumerate(iter(lambda:f.read(16*1024*1024),b"")):
+            sha=hashlib.sha256(chunk).hexdigest()
+            route="/v1/archive/"+digest+"/part/"+str(i)
+            try:h,_=archive_request(route,"HEAD")
+            except urllib.error.HTTPError as e:
+                if e.code!=404:raise
+                h={}
+            if h.get("X-Part-SHA256")!=sha or h.get("X-Part-Size")!=str(len(chunk)):
+                archive_request(route,"PUT",chunk,{"X-Part-SHA256":sha,"Content-Length":str(len(chunk))})
+            parts.append({"sha256":sha,"size":len(chunk)})
+    archive_request("/v1/archive/"+digest+"/commit","POST",
+      json.dumps({"size":path.stat().st_size,"parts":parts,"names":[name]}).encode(),
+      {"Content-Type":"application/json"})
+    return digest
+
 def event_row(row):
     return {"id":row["id"],"day":row["day"],"kind":row["kind"],"subject":row["subject"] or "",
             "topic":row["topic"] or "","start":row["start"],"end":row["end"]}
@@ -158,6 +187,20 @@ async def collect(tmp):
                                 else:progress("attention","No question regions confirmed");issues+=1
                 except (ValueError,RuntimeError) as exc:
                     progress("attention",type(exc).__name__+": document processing needs review");issues+=1
+        try:
+            api("/v1/archive/status")
+        except urllib.error.HTTPError as e:
+            if e.code!=503:raise
+        else:
+            for item in api("/v1/collect/unarchived"):
+                msg=await client.get_messages(int(item["chat"]),ids=item["message"])
+                if not msg or not msg.file:raise RuntimeError("Archived Telegram file unavailable")
+                with tempfile.TemporaryDirectory(dir=tmp) as directory:
+                    path=Path(directory)/"attachment"
+                    await msg.download_media(file=str(path))
+                    if not path.is_file():raise RuntimeError("Archive download failed")
+                    digest=archive_file(path,"Telegram/"+item["key"]+"/"+item["name"])
+                    api("/v1/collect/archived",{"key":item["key"],"sha256":digest})
         print("Collection finished. Messages:",sent_count,"documents:",processed,"attention:",issues)
     finally:
         db.close();await client.disconnect()

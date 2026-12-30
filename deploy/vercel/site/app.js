@@ -257,6 +257,8 @@ async function refreshDesk(){
  $('showWork').hidden=false;
  document.querySelector('#workUpload').previousElementSibling.textContent='Upload an annotated packet for cloud review. Maximum 25 MB.';
  document.querySelector('#lookup button[value="ask"]').textContent='Ask cloud';
+ try{await cloudApi('/v1/archive/status');$('archiveCard').hidden=false}
+ catch{$('archiveCard').hidden=true}
 }
 const oldFocus=$('focusForm').onsubmit,oldEvent=$('eventForm').onsubmit,oldLookup=$('lookup').onsubmit;
 $('focusForm').onsubmit=async e=>{
@@ -334,3 +336,28 @@ $('makeReport').onclick=async()=>{
  out.textContent='Daily report · '+r.period+'\nCorrect '+r.counts.correct+' · Incorrect '+r.counts.incorrect+' · Uncertain '+r.counts.uncertain+'\n'+r.note;}
  catch(e){out.textContent=e.message}
 };
+
+let archiveCursor=null;
+async function archiveSearch(more=false){
+ const box=$('archiveResults'),q=$('archiveQuery').value.trim();
+ if(!more){box.replaceChildren();archiveCursor=null}
+ try{
+  const params=new URLSearchParams({q,...(more&&archiveCursor?{cursor:archiveCursor}:{})});
+  const r=await (await cloudApi('/v1/archive/catalog?'+params)).json();
+  for(const f of r.files){
+   const row=node('div','entry',f.names[0]);
+   row.append(node('small','',Math.ceil(f.size/1024)+' KB · '+f.names.length+' source name(s)'));
+   const b=node('button','','Download');b.onclick=async()=>{
+    b.disabled=true;
+    try{const blob=await (await cloudApi('/v1/archive/'+f.sha256)).blob();
+     const url=URL.createObjectURL(blob),a=document.createElement('a');
+     a.href=url;a.download=f.names[0].split('/').pop();a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }catch(e){b.textContent=e.message}finally{b.disabled=false}
+   };row.append(b);box.append(row);
+  }
+  if(!r.files.length&&!more)box.textContent='No matching files.';
+  archiveCursor=r.cursor;$('archiveMore').hidden=!archiveCursor;
+ }catch(e){box.textContent=e.message}
+}
+$('archiveSearch').onsubmit=e=>{e.preventDefault();archiveSearch()};
+$('archiveMore').onclick=()=>archiveSearch(true);

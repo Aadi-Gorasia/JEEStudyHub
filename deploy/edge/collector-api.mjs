@@ -22,6 +22,19 @@ export async function collectorAPI(req,env,path){
  }
  if(path==='/v1/collect/events'&&method==='GET')
   return j((await sql(env,'SELECT * FROM events ORDER BY day LIMIT 1000').all()).results);
+ if(path==='/v1/collect/unarchived'&&method==='GET'){
+  if(!env.ARCHIVE)return j({error:'Archive storage is not connected'},503);
+  return j((await sql(env,`SELECT d.* FROM collector_docs d LEFT JOIN collector_archives a ON a.key=d.key
+   WHERE a.key IS NULL ORDER BY d.sent LIMIT 20`).all()).results);
+ }
+ if(path==='/v1/collect/archived'&&method==='POST'){
+  const b=await read(req,2000);
+  if(!valid(b.key,80)||!/^[-0-9]+:[0-9]+$/.test(b.key)||!/^[a-f0-9]{64}$/.test(b.sha256)||
+   !env.ARCHIVE||!await env.ARCHIVE.head('manifests/'+b.sha256))throw Error('Archive not verified');
+  if(!await sql(env,'SELECT key FROM collector_docs WHERE key=?',b.key).first())throw Error('Document missing');
+  await sql(env,'INSERT OR REPLACE INTO collector_archives VALUES(?,?,?)',b.key,b.sha256,stamp()).run();
+  return j({saved:true});
+ }
  if(path==='/v1/collect/message'&&method==='POST'){
   const b=await read(req,30000);
   if(!valid(b.chat,40)||!/^[-0-9]+$/.test(b.chat)||!Number.isSafeInteger(b.message)||b.message<1)throw Error('Invalid message');
