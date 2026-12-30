@@ -1,0 +1,106 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import worker,{plan,tick,localDay} from './worker.mjs';
+import {makePDF} from './pdf.mjs';
+class D1 {
+ constructor(){this.db=new DatabaseSync(':memory:');this.db.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));}
+ prepare(sql){const db=this.db;return {sql,args:[],bind(...args){this.args=args;return this;},
+  async first(){return db.prepare(sql).get(...this.args)??null;},
+  async all(){return {results:db.prepare(sql).all(...this.args)};},
+  async run(){return db.prepare(sql).run(...this.args);},
+  execute(){return db.prepare(sql).run(...this.args);}};}
+ async batch(items){this.db.exec('BEGIN');try{const r=items.map(i=>i.execute());this.db.exec('COMMIT');return r;}catch(e){this.db.exec('ROLLBACK');throw e;}}
+}
+class R2 {
+ constructor(){this.data=new Map();}
+ async head(k){return this.data.has(k)?{}:null;}
+ async put(k,v){this.data.set(k,v);}
+ async get(k){const v=this.data.get(k);return v?{body:v}:null;}
+}
+const token='test-token-'.repeat(5);
+function setup(){return {DB:new D1(),FILES:new R2(),HUB_TOKEN:token,AI:{run:async()=>({response:'ok'})}};}
+async function call(env,path,method='GET',value,auth=true){
+ return worker.fetch(new Request('https://test'+path,{method,headers:{
+  ...(auth?{Authorization:'Bearer '+token}:{}),...(value?{'Content-Type':'application/json'}:{})},
+  ...(value?{body:JSON.stringify(value)}:{})}),env);
+}
+const day='2026-12-05';
+async function seed(env){
+ const subjects=['Physics','Chemistry','Mathematics'];
+ const qs=subjects.flatMap((subject,s)=>Array.from({length:21},(_,i)=>({
+  id:'q'+s+'-'+i,fingerprint:'fp'+s+'-'+i,subject,chapter:'Topic',
+  kind:i%2?'module':'dpp',text:'Find the value of x. (A) 1 (B) 2 (C) 3 (D) 4',
+  source:'Document page '+i,seconds:180,ready:1,answer:'B'
+ })));
+ for(let i=0;i<qs.length;i+=50)assert.equal((await call(env,'/v1/questions','POST',qs.slice(i,i+50))).status,200);
+ assert.equal((await call(env,'/v1/events','POST',subjects.map((subject,i)=>({
+  id:'event'+i,day,kind:'homework',subject,topic:'Topic'
+ })))).status,200);
+}
+test('authorization and input validation',async()=>{
+ const env=setup();
+ assert.equal((await call(env,'/v1/status','GET',null,false)).status,401);
+ assert.equal((await call(env,'/v1/questions','POST',[{id:'x'}])).status,400);
+ assert.equal((await call(env,'/v1/plan/2026-02-30','POST')).status,400);
+ assert.equal(localDay(new Date('2026-12-04T20:00:00Z')),day);
+});
+test('publishing, deduplication, separate PDFs and results',async()=>{
+ const env=setup();await seed(env);
+ const p=await plan(env,day);
+ assert.equal(p.state,'published');assert.equal(p.questions.length,60);
+ assert.equal(new Set(p.questions.map(q=>q.fingerprint)).size,60);
+ const response=await call(env,'/v1/packet/'+day);
+ assert.equal((await response.json()).questions[0].answer,undefined);
+ await tick(env,new Date('2026-12-04T21:00:00Z'));
+ assert.ok(await env.FILES.head('packets/'+day+'/packet.pdf'));
+ assert.ok(await env.FILES.head('packets/'+day+'/answers.pdf'));
+ assert.equal((await call(env,'/v1/result/'+day,'POST',{question:p.questions[0].id,verdict:'incorrect'})).status,200);
+ assert.equal((await call(env,'/v1/result/'+day,'POST',{question:'missing',verdict:'correct'})).status,404);
+ const student=new TextDecoder().decode(makePDF(p));
+ assert.ok(student.startsWith('%PDF-1.4'));assert.ok(!student.includes('No verified answer available'));
+ assert.ok(new TextDecoder().decode(makePDF(p,true)).includes('(1. B)'));
+ const next=await plan(env,'2026-12-06');
+ assert.equal(next.state,'waiting');assert.ok(next.shortages.length);
+});
+test('missing material stays pending and daily reporting runs',async()=>{
+ const env=setup();
+ await tick(env,new Date('2026-12-05T17:30:00Z'));
+ await tick(env,new Date('2026-12-05T17:45:00Z'));
+ const status=await (await call(env,'/v1/status')).json();
+ assert.ok(status.jobs.some(j=>j.kind==='plan'&&j.state==='pending'));
+});
+test('collector cursors advance atomically and reject invalid messages',async()=>{
+ const env=setup();
+ assert.equal((await call(env,'/v1/collect/message','POST',{chat:'-123',message:10,events:[],removed:[]})).status,200);
+ let s=await (await call(env,'/v1/collect/state')).json();
+ assert.equal(s.cursors[0].last_id,10);
+ assert.equal((await call(env,'/v1/collect/message','POST',{chat:'-123',message:11,events:[],removed:['bad id']})).status,400);
+ s=await (await call(env,'/v1/collect/state')).json();assert.equal(s.cursors[0].last_id,10);
+});
+test('transcription rejects incomplete options and unsafe diagrams',async()=>{
+ const {validSpec}=await import('./extract.mjs');
+ const base={complete:true,seconds:180,shapes:[]};
+ assert.equal(validSpec({...base,text:'The value of n will be'}),false);
+ assert.equal(validSpec({...base,text:'Find x. (A) 2 (B) 3'}),false);
+ assert.equal(validSpec({...base,text:'Find x. (A) 2 (B) 3 (C) 4 (D) 5'}),true);
+ assert.equal(validSpec({...base,text:'Find x.',shapes:[{kind:'line',a:[-1,0],b:[1,2]}]}),false);
+});
+test('desk and collector credentials are restricted',async()=>{
+ const env=setup();env.DESK_TOKEN='desk-'.repeat(10);env.COLLECTOR_TOKEN='collector-'.repeat(10);
+ async function scoped(path,token,method='GET',value){
+  return worker.fetch(new Request('https://test'+path,{method,headers:{
+   Authorization:'Bearer '+token,Origin:'https://study-desk-private-aadi.vercel.app',
+   ...(value?{'Content-Type':'application/json'}:{})},...(value?{body:JSON.stringify(value)}:{})}),env);
+ }
+ const desk=await scoped('/v1/desk',env.DESK_TOKEN);
+ assert.equal(desk.status,200);
+ assert.equal(desk.headers.get('Access-Control-Allow-Origin'),'https://study-desk-private-aadi.vercel.app');
+ assert.equal((await scoped('/v1/collect/state',env.DESK_TOKEN)).status,401);
+ assert.equal((await scoped('/v1/questions',env.DESK_TOKEN,'POST',[])).status,401);
+ assert.equal((await scoped('/v1/collect/state',env.COLLECTOR_TOKEN)).status,200);
+ assert.equal((await scoped('/v1/status',env.COLLECTOR_TOKEN)).status,401);
+});

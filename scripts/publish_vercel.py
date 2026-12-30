@@ -54,12 +54,16 @@ snapshot={"packets":packets,"focus":s["focus"],
   "events":fields(s["events"],("id","day","kind","subject","topic","start","end")),
   "tests":fields(s["tests"],("day","subject","topic")),
   "homework":fields(s["homework_summary"],("subject","chapter","items","sent"))}
+cloud=None
+if (PRIVATE/"edge-desk-token").exists() and (PRIVATE/"edge-url").exists():
+    cloud={"url":(PRIVATE/"edge-url").read_text().strip(),
+           "token":(PRIVATE/"edge-desk-token").read_text().strip()}
 serialized=json.dumps(snapshot,sort_keys=True,ensure_ascii=False).encode()
 asset_hash=hashlib.sha256()
 for asset in sorted((ROOT/"deploy/vercel").rglob("*")):
     if asset.is_file():asset_hash.update(asset.read_bytes())
 fingerprint=hashlib.sha256(serialized+hashlib.sha256(key.encode()).digest()+
-                           salt.encode()+asset_hash.digest()).hexdigest()
+                           salt.encode()+hashlib.sha256(json.dumps(cloud,sort_keys=True).encode()).digest()+asset_hash.digest()).hexdigest()
 stamp=PRIVATE/"vercel-published.json"
 if stamp.exists() and not a.force:
     try:
@@ -72,6 +76,7 @@ with tempfile.TemporaryDirectory(prefix="study-hub-publish-") as tmp:
     tmp=Path(tmp);raw=tmp/"raw";raw.mkdir(mode=0o700)
     site=tmp/"site";shutil.copytree(ROOT/"deploy/vercel/site",site)
     (raw/"status.bin").write_text(json.dumps({**snapshot,"generated":now().isoformat()},ensure_ascii=False))
+    if cloud:(raw/"cloud.bin").write_text(json.dumps(cloud))
     for day,path in files.items():shutil.copyfile(path,raw/(day+".bin"))
     subprocess.run([shutil.which("node") or "node",str(ROOT/"deploy/vercel/encrypt.cjs"),
                     str(raw),str(site/"vault")],env={**os.environ,"JEEHUB_VAULT_KEY":key,"JEEHUB_VAULT_SALT":salt},check=True)

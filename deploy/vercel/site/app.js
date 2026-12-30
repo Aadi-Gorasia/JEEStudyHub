@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let key=null,data=null,baseData=null,auth=null,objectUrl=null,editId=null;
+let key=null,data=null,baseData=null,auth=null,objectUrl=null,editId=null,cloud=null;
 const enc=new TextEncoder(), dec=new TextDecoder();
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function get(url){const r=await fetch(url,{cache:'no-cache'});if(!r.ok)throw Error('Could not load the latest snapshot.');return r}
@@ -60,7 +60,10 @@ function render(){
 async function unlock(k,token){
  const bytes=await decrypt('/vault/status.bin',k);data=JSON.parse(dec.decode(bytes));baseData=structuredClone(data);key=k;auth=token;
  render();$('unlock').hidden=true;$('desk').hidden=false;$('lock').hidden=false;$('key').value='';
- await syncCloud();
+ try{
+  cloud=JSON.parse(dec.decode(await decrypt('/vault/cloud.bin',k)));
+  await refreshDesk();
+ }catch{cloud=null;await syncCloud()}
 }
 $('unlockForm').onsubmit=async e=>{e.preventDefault();$('error').textContent='Unlocking…';
  try{const pass=$('key').value,k=await derive(pass);
@@ -68,7 +71,7 @@ $('unlockForm').onsubmit=async e=>{e.preventDefault();$('error').textContent='Un
  const token=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
  await unlock(k,token);if($('remember').checked)try{await keyStore({key:k,token})}catch{};$('error').textContent=''}
  catch{$('error').textContent='That key did not unlock the snapshot. Check it and try again.'}};
-$('lock').onclick=async()=>{try{await keyStore(null)}catch{};key=null;data=null;baseData=null;auth=null;closeViewer();
+$('lock').onclick=async()=>{try{await keyStore(null)}catch{};key=null;data=null;baseData=null;auth=null;cloud=null;closeViewer();
  $('desk').hidden=true;$('lock').hidden=true;$('unlock').hidden=false;$('result').textContent=''};
 $('packetSelect').onchange=packet;
 function closeViewer(){$('viewer').hidden=true;$('pdf').removeAttribute('src');$('download').removeAttribute('href');
@@ -76,7 +79,7 @@ function closeViewer(){$('viewer').hidden=true;$('pdf').removeAttribute('src');$
 $('closeViewer').onclick=closeViewer;
 $('openPacket').onclick=async()=>{const day=$('packetSelect').value;if(!key||!/^\d{4}-\d\d-\d\d$/.test(day))return;
  $('openPacket').disabled=true;
- try{const pdf=await decrypt('/vault/'+day+'.bin',key);closeViewer();objectUrl=URL.createObjectURL(new Blob([pdf],{type:'application/pdf'}));
+ try{const pdf=cloud?await (await cloudApi('/v1/pdf/'+day)).arrayBuffer():await decrypt('/vault/'+day+'.bin',key);closeViewer();objectUrl=URL.createObjectURL(new Blob([pdf],{type:'application/pdf'}));
  $('pdf').src=objectUrl;$('download').href=objectUrl;$('download').download='JEE-'+day+'.pdf';
  $('viewerTitle').textContent=label(day)+' packet';$('viewer').hidden=false}
  catch{$('warning').textContent='Packet could not be opened. Refresh the page and try again.'}
@@ -111,6 +114,7 @@ async function readRecord(kind,id){
  return JSON.parse(dec.decode(plain));
 }
 async function syncCloud(){
+ if(cloud)return refreshDesk();
  if(!key||!auth||busy)return;busy=true;
  try{
   let cursor='',records=[];
@@ -231,3 +235,51 @@ $('showWork').onclick=async()=>{
   }
  }catch{box.textContent='No review published yet. The Mac may still be syncing.'}
 };
+
+// Cloud mode uses a limited credential from the encrypted vault. No Mac relay.
+async function cloudApi(path,body){
+ if(!cloud)throw Error('Cloud connection unavailable');
+ const r=await fetch(cloud.url+path,{method:body?'POST':'GET',cache:'no-store',
+  headers:{Authorization:'Bearer '+cloud.token,...(body?{'Content-Type':'application/json'}:{})},
+  ...(body?{body:JSON.stringify(body)}:{})});
+ if(!r.ok){let msg='Cloud request failed ('+r.status+')';try{msg=(await r.json()).error||msg}catch{};throw Error(msg)}
+ return r;
+}
+async function refreshDesk(){
+ if(!cloud||!key)return;
+ const next=await (await cloudApi('/v1/desk')).json();
+ data=next;baseData=structuredClone(next);render();
+ $('focus').value=data.focus;
+ $('syncStatus').textContent='Connected directly to the cloud planner.';
+ document.querySelector('.badge').textContent='Cloud connected';
+ document.querySelector('.foot').textContent='The cloud planner runs on a schedule. Packet availability depends on verified source material.';
+ document.querySelector('#workUpload').hidden=true;
+ $('showWork').hidden=true;
+ $('workStatus').textContent='Cloud work review is not connected yet.';
+ document.querySelector('#lookup button[value="ask"]').textContent='Ask cloud';
+}
+const oldFocus=$('focusForm').onsubmit,oldEvent=$('eventForm').onsubmit,oldLookup=$('lookup').onsubmit;
+$('focusForm').onsubmit=async e=>{
+ if(!cloud)return oldFocus(e);e.preventDefault();
+ try{await cloudApi('/v1/focus/'+add(currentDay(),1),{subject:$('focus').value});
+ $('syncStatus').textContent='Tomorrow’s focus saved in the cloud.'}
+ catch(err){$('syncStatus').textContent=err.message}
+};
+$('eventForm').onsubmit=async e=>{
+ if(!cloud)return oldEvent(e);e.preventDefault();
+ const start=$('eventStart').value,end=$('eventEnd').value;
+ if(start&&end&&start>=end){$('syncStatus').textContent='End time must follow start time.';return}
+ const event={id:edit||'web:'+crypto.randomUUID().replaceAll('-',''),day:$('eventDay').value,
+  kind:$('eventKind').value,subject:$('eventSubject').value||'',topic:$('eventTopic').value,start:start||null,end:end||null};
+ try{await cloudApi('/v1/events',[event]);clearEdit();await refreshDesk();$('syncStatus').textContent='Timetable saved in the cloud.'}
+ catch(err){$('syncStatus').textContent=err.message}
+};
+$('lookup').onsubmit=async e=>{
+ if(!cloud||e.submitter?.value!=='ask')return oldLookup(e);
+ e.preventDefault();const question=$('query').value.trim();if(!question)return;
+ $('result').textContent='Checking the cloud planner…';
+ try{const r=await (await cloudApi('/v1/ask',{question})).json();
+ $('result').textContent=typeof r==='string'?r:(r.response||r.choices?.[0]?.message?.content||JSON.stringify(r));}
+ catch(err){$('result').textContent=err.message}
+};
+setInterval(()=>{if(cloud&&key&&!document.hidden)refreshDesk().catch(e=>{$('syncStatus').textContent=e.message})},120000);

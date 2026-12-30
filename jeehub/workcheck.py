@@ -44,9 +44,13 @@ def ask(model, prompt, images):
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"{model}: HTTP {exc.code}: {exc.read().decode(errors='replace')[:200]}") from exc
 
+class CloudDeferred(RuntimeError):
+    """Cloud-only checking is unavailable; retry without using local inference."""
+
 def check(original, submitted, example=None):
     from . import cloud_ai
-    cloud=bool(cloud_ai.config())
+    config=cloud_ai.config()
+    cloud=bool(config)
     fallback=None
     if cloud:example=None  # Keep cloud requests small and omit unrelated student work.
     reader=os.environ.get("JEEHUB_READ_MODEL","qwen2.5vl:3b")
@@ -62,6 +66,8 @@ def check(original, submitted, example=None):
         if cloud:
             try:return cloud_ai.ask(prompt,images)
             except (OSError,ValueError,KeyError,IndexError,RuntimeError) as exc:
+                if config.get("cloud_only"):
+                    raise CloudDeferred("Cloud checking unavailable; waiting for the next retry") from exc
                 fallback=type(exc).__name__
                 cloud=False
         return ask(model,prompt,images)
@@ -176,6 +182,9 @@ def tick(day=None, limit=1):
                         try:
                             detail=check(crop(original,place),crop(submitted,place),example_for(db,q["id"]))
                             state="suggested" if detail.get("predicted") and not detail.get("uncertain") else "needs_review"
+                        except CloudDeferred as exc:
+                            job(db,"work-check","waiting",str(exc))
+                            return count
                         except Exception as exc:
                             detail={"error":f"{type(exc).__name__}: {exc}"[:350]};state="error"
                         db.execute("INSERT OR REPLACE INTO work_checks VALUES(?,?,?,?,?,?,?)",

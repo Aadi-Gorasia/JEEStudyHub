@@ -1,0 +1,32 @@
+name: Cloud study collector
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: cloud-study-collector
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: vars.JEEHUB_COLLECTOR_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install collector dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr
+      - name: Collect into private cloud storage
+        env:
+          JEEHUB_EDGE_URL: ${{ secrets.JEEHUB_EDGE_URL }}
+          JEEHUB_EDGE_TOKEN: ${{ secrets.JEEHUB_EDGE_TOKEN }}
+          TELEGRAM_CONFIG: ${{ secrets.TELEGRAM_CONFIG }}
+          TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
+        run: python scripts/cloud_collector.py

@@ -31,3 +31,13 @@ class CloudTests(unittest.TestCase):
         self.assertEqual(result["predicted"],"C")
 
 if __name__=="__main__":unittest.main()
+
+class CloudOnlyTests(unittest.TestCase):
+    def test_cloud_only_never_starts_local_model(self):
+        from unittest.mock import patch
+        from jeehub import cloud_ai, workcheck
+        with patch.object(cloud_ai,"config",return_value={"cloud_only":True}), \
+             patch.object(cloud_ai,"ask",side_effect=RuntimeError("unavailable")), \
+             patch.object(workcheck,"ask",side_effect=AssertionError("local inference started")):
+            with self.assertRaises(workcheck.CloudDeferred):
+                workcheck.check("blank","marked")
