@@ -39,7 +39,11 @@ function render(){
  $('packetSelect').replaceChildren();
  for(const p of data.packets){const o=node('option','',p.day);o.value=p.day;$('packetSelect').append(o)}
  if(data.packets.some(p=>p.day===day))$('packetSelect').value=day;else $('packetSelect').selectedIndex=-1;
- packet();$('tests').replaceChildren();
+ packet();
+ const selected=$('workDay').value;$('workDay').replaceChildren();
+ for(const p of data.packets){const o=node('option','',p.day);o.value=p.day;$('workDay').append(o)}
+ if(data.packets.some(p=>p.day===selected))$('workDay').value=selected;
+ $('tests').replaceChildren();
  const tests=data.tests.filter(t=>t.day>=day).slice(0,12);
  if(!tests.length)entry($('tests'),'No upcoming test recorded.');
  for(const t of tests)entry($('tests'),(t.subject||'Test')+' · '+label(t.day),t.topic);
@@ -182,3 +186,48 @@ setInterval(async()=>{
    }catch{}
  }
 },30000);
+
+$('workUpload').onsubmit=async e=>{
+ e.preventDefault();const file=$('workFile').files[0],day=$('workDay').value,status=$('workStatus');
+ if(!key||!file||!day)return;
+ if(file.size>100*1024*1024){status.textContent='Maximum PDF size is 100 MB.';return}
+ const ids=[];
+ try{
+  for(let offset=0;offset<file.size;offset+=1024*1024){
+   status.textContent='Uploading '+Math.min(100,Math.round(offset/file.size*100))+'%';
+   const plain=await file.slice(offset,offset+1024*1024).arrayBuffer(),iv=crypto.getRandomValues(new Uint8Array(12));
+   const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain));
+   const bytes=new Uint8Array(12+cipher.length);bytes.set(iv);bytes.set(cipher,12);
+   const id=crypto.randomUUID().replaceAll('-','');
+   const r=await fetch('/api/chunk?id='+id,{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/octet-stream'},body:bytes});
+   if(!r.ok)throw Error('Upload failed ('+r.status+').');ids.push(id);
+  }
+  await saveRecord('change',{type:'upload',day,chunks:ids,size:file.size});
+  status.textContent='Uploaded privately. Waiting for the Mac to review.';$('workFile').value='';
+ }catch(err){status.textContent=err.message}
+};
+$('showWork').onclick=async()=>{
+ const day=$('workDay').value,box=$('workResults');box.replaceChildren();
+ try{
+  const hash=await crypto.subtle.digest('SHA-256',enc.encode('work-review:'+day));
+  const id=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('').slice(0,32);
+  const review=await readRecord('result',id);
+  if(!review.items?.length){box.textContent=review.message||'No review yet.';return}
+  box.append(node('p','muted','Model answers and reasoning can be wrong. Save verified options to improve future reviews.'));
+  for(const i of review.items){
+   const d=i.detail||{},card=node('div','entry',i.subject+' · Q'+i.number+' · '+i.state.replaceAll('_',' '));
+   card.append(node('small','',[d.selected?'Read '+d.selected:'',d.predicted?'Suggested '+d.predicted:'',d.reason||d.evidence||''].filter(Boolean).join(' · ')));
+   const picks=[];
+   for(const [label,value] of [['Your option',d.selected],['Verified answer',d.uncertain?'':d.predicted]]){
+    const wrap=node('label','',label),sel=node('select');
+    for(const v of ['', 'A','B','C','D']){const opt=node('option','',v||'Choose');opt.value=v;sel.append(opt)}
+    sel.value=value||'';wrap.append(sel);card.append(wrap);picks.push(sel);
+   }
+   const button=node('button','','Save verified options');
+   button.onclick=async()=>{if(!picks[0].value||!picks[1].value)return;
+    try{await saveRecord('change',{type:'work-label',day,question:i.id,selected:picks[0].value,answer:picks[1].value});button.textContent='Saved for sync'}
+    catch(e){button.textContent=e.message}};
+   card.append(button);box.append(card);
+  }
+ }catch{box.textContent='No review published yet. The Mac may still be syncing.'}
+};

@@ -8,6 +8,11 @@
 <div class="intro"><div><div class="eyebrow">STUDY DESK</div><h1 id="heading">Today</h1><p id="updated" class="muted"></p></div><span class="badge">Private snapshot</span></div>
 <div class="grid">
 <section class="card packet"><div class="eyebrow">DAILY PACKET</div><h2 id="packetTitle">Today’s work</h2><p id="packetInfo" class="muted"></p><div id="counts" class="counts"></div><div class="actions"><button id="openPacket" class="primary">Open packet</button><select id="packetSelect" aria-label="Packet date"></select></div><p id="warning" class="warn"></p></section>
+<section class="card wide"><div class="eyebrow">WORK REVIEW</div><h2>Check your work</h2>
+<p class="muted">Upload your annotated packet. Your Mac reads it locally after syncing.</p>
+<form id="workUpload"><label>Packet date <select id="workDay" required></select></label>
+<input type="file" id="workFile" accept="application/pdf,.pdf" required><button class="primary">Upload for review</button></form>
+<p id="workStatus" role="status" class="muted"></p><button id="showWork">Show review</button><div id="workResults" class="list"></div></section>
 <section class="card"><div class="eyebrow">TEST CALENDAR</div><h2>Upcoming tests</h2><div id="tests" class="list"></div></section>
 <section class="card wide"><div class="eyebrow">TIMETABLE</div><h2>This week</h2><div id="week" class="week"></div></section>
 <section class="card"><div class="eyebrow">TEACHER ASSIGNMENTS</div><h2>Latest homework</h2><div id="homework" class="list"></div></section>

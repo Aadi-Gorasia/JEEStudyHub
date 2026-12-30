@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 import pymupdf
-from .store import HOME, atomic, connect, job, lock, now
+from .store import HOME, atomic, connect, job, lock, now, put_setting
 from .planner import DAILY
 
 def inspect_upload(day, data):
@@ -75,6 +75,7 @@ def inspect_upload(day, data):
         db.execute("INSERT OR REPLACE INTO submissions VALUES(?,?,?,?,?)",
                    (day,str(dest),state,json.dumps(changed),now().isoformat()))
         db.commit()
+        put_setting(db,"submission-layout:"+day,str(base))
         if old and old.resolve()!=dest.resolve() and old.is_file() and HOME.resolve() in old.resolve().parents:
             old.unlink()
     finally:db.close()

@@ -54,3 +54,5 @@ textarea{font-family:ui-monospace,monospace}
 .agent-actions{display:flex;gap:8px;margin-top:8px}
 #askForm input{flex:1;min-width:150px}
 #agentRecent button{white-space:normal;text-align:left;margin:4px}
+.review-item{padding:12px 0;border-bottom:1px solid var(--line,#d9dedc);overflow-wrap:anywhere}
+.review-item p{margin:5px 0}

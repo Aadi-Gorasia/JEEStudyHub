@@ -247,3 +247,38 @@ if('serviceWorker' in navigator&&location.protocol==='https:'){
  navigator.serviceWorker.addEventListener('message',e=>{if(e.data?.type==='OFFLINE_SAVED'&&e.data.manual)notice(e.data.failed?.length?'Some files could not be saved.':'Available packets saved offline.')});
 }
 refresh();setInterval(refresh,60000);
+
+$('loadChecks').onclick=async()=>{
+ const day=$('uploadDay').value, box=$('checkItems');
+ box.replaceChildren();
+ if(!day)return notice('Select a packet first.');
+ try{
+  const data=await req('/api/work-checks?day='+encodeURIComponent(day));
+  if(!data.items.length){box.append(el('p','muted',data.message||'No marked regions found.'));return}
+  for(const item of data.items){
+   const d=item.detail||{}, card=el('div','review-item');
+   card.append(el('strong','',item.subject+' · Q'+item.number+' · '+item.state.replaceAll('_',' ')));
+   if(d.evidence)card.append(el('p','muted',d.evidence));
+   if(d.reason)card.append(el('p','',d.reason));
+   if(d.selected)card.append(el('p','', 'Read: '+d.selected+' · Suggested answer: '+(d.predicted||'uncertain')+(d.predicted&&!d.uncertain?' · Suggested '+(d.selected===d.predicted?'right':'wrong'):' · Needs review')));
+   if(d.error)card.append(el('p','muted',d.error));
+   if(item.result)card.append(el('p','muted','Recorded: '+item.result));
+   const controls=el('div','panelactions');
+   for(const result of ['right','wrong','skip']){
+    const b=el('button','quiet','Confirm '+result);
+    b.onclick=async()=>{try{await req('/api/results',{day,results:{[item.id]:result}});notice('Result saved.');$('loadChecks').click();refresh()}catch(e){notice(e.message)}};
+    controls.append(b);
+   }
+   card.append(controls);
+   const labels=el('div','panelactions'), selects=[];
+   for(const [label,value] of [['Your option',d.selected],['Verified answer',d.uncertain?'':d.predicted]]){
+    const wrap=el('label','',label), sel=el('select','');
+    for(const v of ['', 'A','B','C','D']){const o=el('option','',v||'Choose');o.value=v;sel.append(o)}
+    sel.value=value||'';wrap.append(sel);labels.append(wrap);selects.push(sel);
+   }
+   const save=el('button','quiet','Save verified options');
+   save.onclick=async()=>{try{await req('/api/work-label',{day,question:item.id,selected:selects[0].value,answer:selects[1].value});notice('Verified options saved for future reviews.');$('loadChecks').click()}catch(e){notice(e.message)}};
+   labels.append(save);card.append(labels);box.append(card);
+  }
+ }catch(e){notice(e.message)}
+};

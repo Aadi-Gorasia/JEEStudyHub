@@ -16,7 +16,7 @@ from .review import inspect_upload, confirm, tick
 
 ROOT=Path(__file__).resolve().parent.parent
 WEB=ROOT/"web"
-ACTIONS={"notes":"notes","check":"cycle","packet":"plan","report":"review","collect":"collect","index":"index","rebuild":"rebuild","typeset":"typeset","typeset-queue":"typeset-queue","typeset-ai":"typeset-ai","vision-drafts":"vision-drafts","figure-trace":"figure-trace","vision-preview":"vision-preview"}
+ACTIONS={"work-check":"work-check","notes":"notes","check":"cycle","packet":"plan","report":"review","collect":"collect","index":"index","rebuild":"rebuild","typeset":"typeset","typeset-queue":"typeset-queue","typeset-ai":"typeset-ai","vision-drafts":"vision-drafts","figure-trace":"figure-trace","vision-preview":"vision-preview"}
 
 def status():
     db=connect()
@@ -150,6 +150,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             url=urlparse(self.path);p=url.path
+            if p=="/api/work-checks":
+                from .workcheck import listing
+                day=date.fromisoformat(parse_qs(url.query).get("day",[""])[0]).isoformat()
+                return self.send(200,listing(day))
             if p=="/api/status":return self.send(200,status())
             if p=="/api/agent/recent":
                 from .agent import recent
@@ -308,6 +312,10 @@ class Handler(BaseHTTPRequestHandler):
             if url.path=="/api/event":
                 from .schedule import update
                 update(data)
+                return self.send(200,{"saved":True})
+            if url.path=="/api/work-label":
+                from .workcheck import feedback
+                feedback(data.get("day"),data.get("question"),data.get("selected"),data.get("answer"))
                 return self.send(200,{"saved":True})
             if url.path=="/api/results":
                 from .learning import save

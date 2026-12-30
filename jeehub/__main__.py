@@ -6,7 +6,7 @@ from .store import connect, job, lock, now
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("command",choices=["init","index","collect","plan","review","cycle","serve","status","rebuild","transfer","notes","refresh-layout","typeset","typeset-ai","math-reader","vision-drafts","figure-trace","vision-preview","typeset-queue","answer-refs","doctor"])
+    p.add_argument("command",choices=["init","index","collect","plan","review","cycle","serve","status","rebuild","transfer","notes","refresh-layout","typeset","typeset-ai","math-reader","vision-drafts","figure-trace","vision-preview","typeset-queue","answer-refs","doctor","work-check"])
     p.add_argument("--manual",action="store_true")
     p.add_argument("--day")
     p.add_argument("--host",default="127.0.0.1")
@@ -97,6 +97,9 @@ def main():
         elif a.command=="rebuild":
             from .planner import rebuild
             print(rebuild(now().date()+timedelta(days=1)))
+        elif a.command=="work-check":
+            from .workcheck import tick
+            print(tick(day=a.day,limit=3))
         elif a.command=="review":
             from .review import tick
             print(tick(force=a.manual))
