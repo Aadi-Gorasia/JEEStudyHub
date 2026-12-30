@@ -9,6 +9,15 @@ from pathlib import Path
 import pymupdf as pdf
 from .store import connect, lock, job, now, setting
 
+SOLVE_PROMPT="""Solve this printed JEE question independently. First identify every
+given quantity, equation and condition. Write the governing equations and substitute
+the given values. If displacement depends on time, check velocity and acceleration
+and whether the reference frame changes. Verify the result against the options.
+Return JSON with answer (A, B, C, D or null), reason (at most three concise
+sentences with the calculation and final option), and
+uncertain (boolean). Use null when unreadable, numerical or multiple-correct.
+Never invent a matching option."""
+
 def schema(db):
     db.execute("""CREATE TABLE IF NOT EXISTS work_checks(
       day TEXT, question TEXT, submission_hash TEXT, state TEXT, detail TEXT,
@@ -66,13 +75,14 @@ return selected null. Return JSON {"selected": "A" or "B" or "C" or "D" or null,
     if selected not in ("A","B","C","D"):
         return {"selected":None,"evidence":str(read.get("evidence",""))[:400],"reason":"No clear single option",
                 "provider":"cloudflare" if cloud else "ollama"}
-    answer=request(solver, """Solve this printed JEE question independently. Work through
-the physics, chemistry or mathematics carefully, then match your result to the
-printed options. Return the matching letter in answer and your actual calculation
-in reason. Set uncertain to true and answer to null if unreadable, ambiguous,
-multiple-correct or numerical. Never invent a matching option.""",[original])
+    answer=request(solver,SOLVE_PROMPT,[original])
     predicted=answer.get("answer")
     if predicted not in ("A","B","C","D"):predicted=None
+    import re
+    mentioned=set(re.findall(r"\b(?:option|answer)\s*[:(]?\s*([ABCD])\b",
+                             str(answer.get("reason","")),re.I))
+    if predicted and any(letter.upper()!=predicted for letter in mentioned):
+        answer["uncertain"]=True
     return {"selected":selected,"predicted":predicted,"evidence":str(read.get("evidence",""))[:400],
             "reason":str(answer.get("reason",""))[:1600],
             "provider":"cloudflare" if cloud else "ollama","cloud_fallback":fallback,

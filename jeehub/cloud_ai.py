@@ -9,6 +9,7 @@ from .store import PRIVATE, atomic, connect, setting, put_setting
 
 CONFIG=PRIVATE/"cloudflare-ai.json"
 MODEL="@cf/google/gemma-4-26b-a4b-it"
+
 MAX_CALLS=100
 
 def token_kind(token):
@@ -80,7 +81,8 @@ def ask(prompt,images,transport=None):
     content=[{"type":"text","text":prompt+" Return only a JSON object."}]
     content.extend({"type":"image_url","image_url":{"url":"data:image/png;base64,"+im}} for im in images)
     body={"model":MODEL,"messages":[{"role":"user","content":content}],
-          "temperature":0,"max_completion_tokens":1000,"response_format":{"type":"json_object"},
+          "temperature":0,"max_completion_tokens":1400,"response_format":{"type":"json_object"},
+          "chat_template_kwargs":{"enable_thinking":False},
           "options":{"rejectIfBusy":True},"store":False,"stream":False}
     req=urllib.request.Request(
         "https://api.cloudflare.com/client/v4/accounts/"+c["account"]+"/ai/v1/chat/completions",
@@ -88,7 +90,8 @@ def ask(prompt,images,transport=None):
         "Content-Type":"application/json"})
     try:
         with (transport or urllib.request.urlopen)(req,timeout=75) as r:result=json.load(r)
-        text=result["choices"][0]["message"]["content"].strip()
+        text=(result["choices"][0]["message"].get("content") or "").strip()
+        if not text:raise RuntimeError("Cloud AI returned no final answer")
         if text.startswith("```"):text=text.split("\n",1)[-1].rsplit("```",1)[0].strip()
         return json.loads(text)
     except urllib.error.HTTPError as exc:
@@ -146,7 +149,8 @@ def benchmark(day):
             original=crop(a,manifest["layout"][index]);marked_image=crop(b,manifest["layout"][index])
         start=time.monotonic()
         read=ask("Read only the student's final selected option by comparing blank and marked images. Return JSON with selected (A, B, C, D or null) and evidence.",[original,marked_image])
-        solved=ask("Solve the printed question independently. Return JSON with answer (A, B, C, D or null), reason and uncertain (boolean).",[original])
+        from .workcheck import SOLVE_PROMPT
+        solved=ask(SOLVE_PROMPT,[original])
         return {"question":index+1,"seconds":round(time.monotonic()-start,1),
                 "reading":read,"solution":solved,"note":"Provisional; compare with a verified answer."}
     finally:db.close()
