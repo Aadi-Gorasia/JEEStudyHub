@@ -11,12 +11,32 @@ CONFIG=PRIVATE/"cloudflare-ai.json"
 MODEL="@cf/google/gemma-4-26b-a4b-it"
 MAX_CALLS=100
 
+def token_kind(token):
+    if re.fullmatch(r"cfut_[A-Za-z0-9]{40,64}",token):return "user"
+    if re.fullmatch(r"cfat_[A-Za-z0-9]{40,64}",token):return "account"
+    if re.fullmatch(r"[A-Za-z0-9]{40}",token):return "user"
+    return None
+
+def verify(account,token):
+    kind=token_kind(token)
+    if not kind:raise ValueError("This does not match a Cloudflare API token format.")
+    path="/user/tokens/verify" if kind=="user" else "/accounts/"+account+"/tokens/verify"
+    req=urllib.request.Request("https://api.cloudflare.com/client/v4"+path,
+        headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+    try:
+        with urllib.request.urlopen(req,timeout=20) as r:result=json.load(r)
+    except urllib.error.HTTPError as exc:
+        raise ValueError("Cloudflare could not verify this token (HTTP "+str(exc.code)+").") from None
+    if not result.get("success") or (result.get("result") or {}).get("status")!="active":
+        raise ValueError("Cloudflare reports this token is not active.")
+    return True
+
 def config():
     try:
         c=json.loads(CONFIG.read_text())
         if c.get("free_plan_confirmed") is not True:return None
         if not re.fullmatch(r"[a-fA-F0-9]{32}",c.get("account","")):return None
-        if not c.get("token"):return None
+        if not token_kind(c.get("token","")):return None
         return c
     except (OSError,ValueError,TypeError):return None
 
@@ -80,8 +100,13 @@ def setup():
     print("Create an API token with Workers AI permission in the Cloudflare dashboard.")
     account=input("Cloudflare account ID: ").strip()
     token=getpass.getpass("API token (hidden): ").strip()
-    if not re.fullmatch(r"[a-fA-F0-9]{32}",account) or len(token)<20:
-        raise ValueError("Invalid account ID or token")
+    if not re.fullmatch(r"[a-fA-F0-9]{32}",account):
+        raise ValueError("Invalid account ID")
+    try:verify(account,token)
+    except (ValueError,OSError) as exc:
+        print(str(exc))
+        print("No settings changed. Copy the API token secret from Cloudflare’s token creation page.")
+        return
     if input("Type FREE to confirm this account uses the Free plan and enable cloud image processing: ").strip()!="FREE":
         print("No changes made.");return
     atomic(CONFIG,json.dumps({"account":account,"token":token,"free_plan_confirmed":True}).encode())
