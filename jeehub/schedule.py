@@ -58,7 +58,8 @@ def update(data):
     try:
         ident=data.get("id") or "manual:"+str(uuid.uuid4())
         existing=db.execute("SELECT * FROM events WHERE id=?",(ident,)).fetchone()
-        if data.get("id") and not existing:raise ValueError("Event not found")
+        if data.get("id") and not existing and not re.fullmatch(r"web:[a-f0-9]{32}",ident):
+            raise ValueError("Event not found")
         if existing:put_setting(db,"original:"+ident,dict(existing))
         db.execute("INSERT OR REPLACE INTO events VALUES(?,?,?,?,?,?,?,?,?,?)",
                    (ident,day,kind,subject,topic,start,end,"Edited in dashboard","manual",now().isoformat()))

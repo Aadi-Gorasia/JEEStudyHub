@@ -50,8 +50,8 @@ for row in rows:
                    {"sha256":sha(path)})
 def fields(rows,keys):
     return [{k:r.get(k) for k in keys} for r in rows]
-snapshot={"packets":packets,
-  "events":fields(s["events"],("day","kind","subject","topic","start","end")),
+snapshot={"packets":packets,"focus":s["focus"],
+  "events":fields(s["events"],("id","day","kind","subject","topic","start","end")),
   "tests":fields(s["tests"],("day","subject","topic")),
   "homework":fields(s["homework_summary"],("subject","chapter","items","sent"))}
 serialized=json.dumps(snapshot,sort_keys=True,ensure_ascii=False).encode()

@@ -11,9 +11,17 @@
 <section class="card"><div class="eyebrow">TEST CALENDAR</div><h2>Upcoming tests</h2><div id="tests" class="list"></div></section>
 <section class="card wide"><div class="eyebrow">TIMETABLE</div><h2>This week</h2><div id="week" class="week"></div></section>
 <section class="card"><div class="eyebrow">TEACHER ASSIGNMENTS</div><h2>Latest homework</h2><div id="homework" class="list"></div></section>
-<section class="card"><div class="eyebrow">STUDY LOOKUP</div><h2>Ask the desk</h2><p class="muted">Search this snapshot for homework, tests or packets.</p><form id="lookup"><input id="query" placeholder="What’s my next test?" required><button class="primary">Find</button></form><div id="result" class="answer" role="status"></div></section>
+<section class="card"><div class="eyebrow">STUDY ASSISTANT</div><h2>Ask the desk</h2><p class="muted">Search the snapshot instantly or send a request to your Ollama agent.</p><form id="lookup"><input id="query" placeholder="What’s my next test?" required maxlength="1500"><button class="primary" value="find">Find</button><button value="ask">Ask Ollama</button></form><div id="result" class="answer" role="status"></div><div id="requests" class="list"></div></section>
+<section class="card wide"><div class="eyebrow">PLANNING</div><h2>Change the plan</h2><p id="syncStatus" class="muted">Connecting to private storage…</p>
+<form id="focusForm"><label>Tomorrow’s focus <select id="focus"><option>All subjects</option><option>Physics</option><option>Chemistry</option><option>Mathematics</option></select></label><button class="primary">Save focus</button></form>
+<details><summary>Add or edit a timetable entry</summary><form id="eventForm">
+<label>Date <input id="eventDay" type="date" required></label>
+<label>Type <select id="eventKind"><option value="class">Class</option><option value="test">Test</option><option value="no_class">No class</option></select></label>
+<label>Subject <select id="eventSubject"><option value="">General</option><option>Physics</option><option>Chemistry</option><option>Mathematics</option></select></label>
+<label>Topic <input id="eventTopic" maxlength="250"></label><label>Start <input id="eventStart" type="time"></label><label>End <input id="eventEnd" type="time"></label>
+<button class="primary">Save entry</button><button type="button" id="cancelEdit">Clear</button></form><p class="muted">Tap an existing class or test in the week view to edit it.</p></details></section>
 </div>
-<p class="foot">This is a read-only copy. Changes and AI requests still run on the Mac dashboard. New snapshots appear after publication.</p>
+<p class="foot">Changes are saved privately online. Your Mac applies them and runs Ollama when it is awake. Packets update after publication.</p>
 </div>
 <section id="viewer" hidden><div class="viewerhead"><h2 id="viewerTitle">Packet</h2><div><a id="download" download>Download</a><button id="closeViewer">Close</button></div></div><iframe id="pdf" title="Study packet"></iframe></section>
 </main><script src="/app.js"></script></body></html>

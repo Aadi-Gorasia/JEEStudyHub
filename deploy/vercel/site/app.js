@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let key=null,data=null,objectUrl=null;
+let key=null,data=null,baseData=null,auth=null,objectUrl=null,editId=null;
 const enc=new TextEncoder(), dec=new TextDecoder();
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function get(url){const r=await fetch(url,{cache:'no-cache'});if(!r.ok)throw Error('Could not load the latest snapshot.');return r}
@@ -9,7 +9,7 @@ async function derive(pass){
  const cfg=await (await get('/vault/config.json')).json();
  const base=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
  return crypto.subtle.deriveKey({name:'PBKDF2',salt:b64(cfg.salt),iterations:310000,hash:'SHA-256'},
-   base,{name:'AES-GCM',length:256},false,['decrypt']);
+   base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
 function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open('study-hub-vault',1);
  r.onupgradeneeded=()=>r.result.createObjectStore('keys');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
@@ -46,19 +46,25 @@ function render(){
  const dt=dateISO(day),monday=add(day,-((dt.getUTCDay()+6)%7));$('week').replaceChildren();
  for(let i=0;i<7;i++){const d=add(monday,i),box=node('div','day'+(d===day?' today':''));
  box.append(node('strong','',label(d)));
- for(const e of data.events.filter(e=>e.day===d))box.append(node('div','event',[e.start,e.subject||e.kind,e.topic].filter(Boolean).join(' · ')));
+ for(const e of data.events.filter(e=>e.day===d)){
+ const b=node('button','event',[e.start,e.subject||e.kind,e.topic].filter(Boolean).join(' · '));
+ b.type='button';b.onclick=()=>editEvent(e);box.append(b)}
  $('week').append(box)}
  $('homework').replaceChildren();for(const h of data.homework)entry($('homework'),h.subject+' · '+h.chapter,(h.items||[]).join(' / '));
  if(!data.homework.length)entry($('homework'),'No homework references recorded.');
 }
-async function unlock(k){
- const bytes=await decrypt('/vault/status.bin',k);data=JSON.parse(dec.decode(bytes));key=k;
+async function unlock(k,token){
+ const bytes=await decrypt('/vault/status.bin',k);data=JSON.parse(dec.decode(bytes));baseData=structuredClone(data);key=k;auth=token;
  render();$('unlock').hidden=true;$('desk').hidden=false;$('lock').hidden=false;$('key').value='';
+ await syncCloud();
 }
 $('unlockForm').onsubmit=async e=>{e.preventDefault();$('error').textContent='Unlocking…';
- try{const k=await derive($('key').value);await unlock(k);if($('remember').checked)try{await keyStore(k)}catch{};$('error').textContent=''}
+ try{const pass=$('key').value,k=await derive(pass);
+ const hash=await crypto.subtle.digest('SHA-256',enc.encode(pass+'|study-hub-api-v1'));
+ const token=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+ await unlock(k,token);if($('remember').checked)try{await keyStore({key:k,token})}catch{};$('error').textContent=''}
  catch{$('error').textContent='That key did not unlock the snapshot. Check it and try again.'}};
-$('lock').onclick=async()=>{try{await keyStore(null)}catch{};key=null;data=null;closeViewer();
+$('lock').onclick=async()=>{try{await keyStore(null)}catch{};key=null;data=null;baseData=null;auth=null;closeViewer();
  $('desk').hidden=true;$('lock').hidden=true;$('unlock').hidden=false;$('result').textContent=''};
 $('packetSelect').onchange=packet;
 function closeViewer(){$('viewer').hidden=true;$('pdf').removeAttribute('src');$('download').removeAttribute('href');
@@ -78,4 +84,101 @@ $('lookup').onsubmit=e=>{e.preventDefault();if(!data)return;const q=$('query').v
  else if(/class|timetable|schedule/.test(q))out=data.events.filter(t=>t.day>=day&&t.day<=add(day,7)).map(t=>t.day+' · '+(t.subject||t.kind)+' '+(t.start||'')+' '+(t.topic||''));
  else out=['Search for homework, tests, packets or the timetable.'];
  $('result').textContent=out.join('\n\n')||'No matching records in this snapshot.'};
-(async()=>{try{const k=await keyStore();if(k)await unlock(k)}catch{}})();
+(async()=>{try{const saved=await keyStore();if(saved?.key&&saved?.token)await unlock(saved.key,saved.token)}catch{}})();
+
+const cache=new Map();
+let busy=false,edit=null;
+async function api(path='',body){
+ const r=await fetch('/api/desk'+path,{method:body?'POST':'GET',cache:'no-store',
+  headers:{Authorization:'Bearer '+auth,...(body?{'Content-Type':'application/json'}:{})},
+  ...(body?{body:JSON.stringify(body)}:{})});
+ if(!r.ok)throw Error('Private storage unavailable ('+r.status+').');return r.json();
+}
+function to64(bytes){let s='';for(const b of bytes)s+=String.fromCharCode(b);return btoa(s)}
+async function saveRecord(kind,payload,id=crypto.randomUUID().replaceAll('-','')){
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(JSON.stringify({...payload,created:new Date().toISOString()}))));
+ const bytes=new Uint8Array(iv.length+cipher.length);bytes.set(iv);bytes.set(cipher,iv.length);
+ await api('',{kind,id,body:to64(bytes)});await syncCloud();return id;
+}
+async function readRecord(kind,id){
+ const r=await api('?kind='+kind+'&id='+id),bytes=b64(r.body);
+ const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12));
+ return JSON.parse(dec.decode(plain));
+}
+async function syncCloud(){
+ if(!key||!auth||busy)return;busy=true;
+ try{
+  let cursor='',records=[];
+  do{const r=await api(cursor?'?cursor='+encodeURIComponent(cursor):'');records.push(...r.records);cursor=r.hasMore?r.cursor:''}while(cursor);
+  const missing=records.filter(r=>cache.get(r.path)?.stamp!==r.uploadedAt);
+  for(let i=0;i<missing.length;i+=8)await Promise.all(missing.slice(i,i+8).map(async r=>{
+   const [,kind,file]=r.path.split('/'),id=file.replace('.bin','');
+   cache.set(r.path,{kind,id,stamp:r.uploadedAt,value:await readRecord(kind,id)});
+  }));
+  data=structuredClone(baseData);
+  const changes=[...cache.values()].filter(r=>r.kind==='change').sort((a,b)=>a.value.created.localeCompare(b.value.created));
+  for(const r of changes){const v=r.value;
+   const ack=cache.get('desk/result/'+r.id+'.bin')?.value;
+   if(ack?.state==='error')continue;
+   if(ack?.state==='applied'&&baseData.generated&&Date.parse(baseData.generated)>=Date.parse(ack.created))continue;
+   if(v.type==='event'&&v.event){const e=v.event;data.events=data.events.filter(x=>x.id!==e.id);data.events.push(e)}
+   if(v.type==='focus')data.focus=v.subject;
+  }
+  render();if(data.focus)$('focus').value=data.focus;
+  $('syncStatus').textContent='Private storage connected. Changes appear here immediately and sync to the Mac when available.';
+  const box=$('requests');box.replaceChildren();
+  for(const r of [...cache.values()].filter(r=>r.kind==='ask').sort((a,b)=>b.value.created.localeCompare(a.value.created)).slice(0,8)){
+   const result=cache.get('desk/result/'+r.id+'.bin')?.value;
+   const card=node('div','entry',r.value.question);
+   card.append(node('small','',result?result.state:'Waiting for the Mac’s Ollama agent'));
+   if(result?.answer)card.append(node('div','answer',result.answer));
+   if(result?.state==='approval'&&result.proposal&&
+      ![...cache.values()].some(c=>c.kind==='change'&&c.value.type==='approve'&&c.value.requestId===r.id)){
+    card.append(node('div','answer',JSON.stringify(result.proposal,null,2)));
+    for(const accept of [true,false]){const b=node('button','',accept?'Approve':'Decline');
+     b.onclick=async()=>{b.disabled=true;try{await saveRecord('change',{type:'approve',requestId:r.id,accept});b.textContent='Decision saved'}catch(e){$('syncStatus').textContent=e.message;b.disabled=false}};card.append(b)}
+   }
+   box.append(card);
+  }
+ }catch(e){$('syncStatus').textContent=e.message+' Changes may not have synced.'}
+ finally{busy=false}
+}
+function editEvent(e){
+ edit=e.id||null;$('eventDay').value=e.day;$('eventKind').value=e.kind;$('eventSubject').value=e.subject||'';
+ $('eventTopic').value=e.topic||'';$('eventStart').value=e.start||'';$('eventEnd').value=e.end||'';
+ $('eventForm').closest('details').open=true;$('eventForm').scrollIntoView({behavior:'smooth',block:'center'});
+}
+function clearEdit(){edit=null;$('eventForm').reset()}
+$('cancelEdit').onclick=clearEdit;
+$('focusForm').onsubmit=async e=>{e.preventDefault();try{
+ await saveRecord('change',{type:'focus',day:add(currentDay(),1),subject:$('focus').value});
+ $('syncStatus').textContent='Focus saved online. The Mac will apply it when available.';
+}catch(err){$('syncStatus').textContent=err.message}};
+$('eventForm').onsubmit=async e=>{e.preventDefault();
+ const start=$('eventStart').value,end=$('eventEnd').value;
+ if(start&&end&&start>=end){$('syncStatus').textContent='End time must follow start time.';return}
+ const event={id:edit||'web:'+crypto.randomUUID().replaceAll('-',''),day:$('eventDay').value,
+  kind:$('eventKind').value,subject:$('eventSubject').value||null,topic:$('eventTopic').value,start:start||null,end:end||null};
+ try{await saveRecord('change',{type:'event',event});clearEdit();$('syncStatus').textContent='Timetable saved online.'}
+ catch(err){$('syncStatus').textContent=err.message}
+};
+const findLookup=$('lookup').onsubmit;
+$('lookup').onsubmit=async e=>{
+ if(e.submitter?.value!=='ask')return findLookup(e);
+ e.preventDefault();const question=$('query').value.trim();if(!question)return;
+ try{await saveRecord('ask',{question});$('query').value='';$('result').textContent='Request saved. Ollama will respond when the Mac is awake.'}
+ catch(err){$('result').textContent=err.message}
+};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&key&&auth)syncCloud()});
+setInterval(async()=>{
+ if(!key||!auth||busy)return;
+ const pending=[...cache.values()].filter(r=>r.kind==='ask'&&
+   !['done','error','approval'].includes(cache.get('desk/result/'+r.id+'.bin')?.value.state));
+ for(const r of pending.slice(0,8)){
+   try{const result=await readRecord('result',r.id);
+     cache.set('desk/result/'+r.id+'.bin',{kind:'result',id:r.id,stamp:'poll',value:result});
+     if(['done','error','approval'].includes(result.state))await syncCloud();
+   }catch{}
+ }
+},30000);
