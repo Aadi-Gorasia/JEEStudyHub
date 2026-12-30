@@ -53,6 +53,17 @@ Wrangler against the intended account and database. Schema changes must be
 applied before deployment. SQL exports contain private study data and must
 remain outside the repository.
 
+To run a seven-day cloud workflow simulation without contacting live services,
+run `.venv/bin/python scripts/simulate_cloud_week.py`. Node must support
+`node:sqlite`. The simulation uses the production Worker, PDF writer and
+hosted review code with a local SQLite adapter, synthetic questions and a
+deterministic AI stand-in. It writes PDFs, marked submissions, a database and
+Results.json under `~/Documents/ChatGPT/jee/simulations`. It also checks
+single-subject focus, exhausted sources and review resumption after the
+daily request guard. Review invocations and clock changes are accelerated.
+This does not verify live Telegram, model accuracy, Cloudflare quotas or
+deployment availability.
+
 ## Free private archive backup
 
 The archive inventory covers the study library, Telegram imports, packet
