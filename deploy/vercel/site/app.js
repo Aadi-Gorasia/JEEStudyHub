@@ -253,9 +253,9 @@ async function refreshDesk(){
  $('syncStatus').textContent='Connected directly to the cloud planner.';
  document.querySelector('.badge').textContent='Cloud connected';
  document.querySelector('.foot').textContent='The cloud planner runs on a schedule. Packet availability depends on verified source material.';
- document.querySelector('#workUpload').hidden=true;
- $('showWork').hidden=true;
- $('workStatus').textContent='Cloud work review is not connected yet.';
+ document.querySelector('#workUpload').hidden=false;
+ $('showWork').hidden=false;
+ document.querySelector('#workUpload').previousElementSibling.textContent='Upload an annotated packet for cloud review. Maximum 25 MB.';
  document.querySelector('#lookup button[value="ask"]').textContent='Ask cloud';
 }
 const oldFocus=$('focusForm').onsubmit,oldEvent=$('eventForm').onsubmit,oldLookup=$('lookup').onsubmit;
@@ -283,3 +283,54 @@ $('lookup').onsubmit=async e=>{
  catch(err){$('result').textContent=err.message}
 };
 setInterval(()=>{if(cloud&&key&&!document.hidden)refreshDesk().catch(e=>{$('syncStatus').textContent=e.message})},120000);
+
+const legacyUpload=$('workUpload').onsubmit,legacyShow=$('showWork').onclick;
+$('workUpload').onsubmit=async e=>{
+ if(!cloud)return legacyUpload(e);e.preventDefault();
+ const file=$('workFile').files[0],day=$('workDay').value,status=$('workStatus');
+ if(!file||!day)return;
+ if(file.size>25000000){status.textContent='Maximum cloud PDF size is 25 MB.';return}
+ try{
+  status.textContent='Preparing upload…';
+  const raw=await file.arrayBuffer(),hash=new Uint8Array(await crypto.subtle.digest('SHA-256',raw));
+  const digest=Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('');
+  const sub=await (await cloudApi('/v1/submission',{day,digest,size:file.size})).json();
+  if(sub.state==='uploading'){
+   for(let i=0;i*700000<file.size;i++){
+    status.textContent='Uploading '+Math.round(i*700000/file.size*100)+'%';
+    const r=await fetch(cloud.url+'/v1/submission/'+sub.id+'/'+i,{method:'PUT',
+     headers:{Authorization:'Bearer '+cloud.token,'Content-Type':'application/octet-stream'},
+     body:file.slice(i*700000,(i+1)*700000)});
+    if(!r.ok)throw Error('Upload failed ('+r.status+').');
+   }
+   await cloudApi('/v1/submission/'+sub.id+'/finish',{});
+  }
+  status.textContent='Uploaded. The hosted reviewer will process it on its next run.';
+  $('workFile').value='';
+ }catch(err){status.textContent=err.message}
+};
+$('showWork').onclick=async()=>{
+ if(!cloud)return legacyShow();
+ const box=$('workResults');box.replaceChildren();
+ try{
+  const r=await (await cloudApi('/v1/review/status/'+$('workDay').value)).json();
+  if(!r.submissions.length){box.textContent='No uploaded work for this packet.';return}
+  box.append(node('p','muted',r.submissions[0].state+' · '+(r.submissions[0].detail||'Cloud review queued')));
+  for(const i of r.items)if(i.verdict!=='blank'){
+   const card=node('div','entry','Q'+i.number+' · '+i.verdict);
+   card.append(node('small','',i.evidence));box.append(card);
+  }
+ }catch(err){box.textContent=err.message}
+};
+
+$('requestPacket').onclick=async()=>{
+ const out=$('cloudAction');if(!cloud){out.textContent='Cloud planner unavailable.';return}
+ try{await cloudApi('/v1/plan/'+add(currentDay(),1),{});out.textContent='Tomorrow’s packet is queued. Missing source material can delay publication.'}
+ catch(e){out.textContent=e.message}
+};
+$('makeReport').onclick=async()=>{
+ const out=$('cloudAction');if(!cloud){out.textContent='Cloud reports unavailable.';return}
+ try{const r=await (await cloudApi('/v1/report/'+currentDay(),{})).json();
+ out.textContent='Daily report · '+r.period+'\nCorrect '+r.counts.correct+' · Incorrect '+r.counts.incorrect+' · Uncertain '+r.counts.uncertain+'\n'+r.note;}
+ catch(e){out.textContent=e.message}
+};

@@ -7,9 +7,11 @@
 <div id="desk" hidden>
 <div class="intro"><div><div class="eyebrow">STUDY DESK</div><h1 id="heading">Today</h1><p id="updated" class="muted"></p></div><span class="badge">Private snapshot</span></div>
 <div class="grid">
-<section class="card packet"><div class="eyebrow">DAILY PACKET</div><h2 id="packetTitle">Today’s work</h2><p id="packetInfo" class="muted"></p><div id="counts" class="counts"></div><div class="actions"><button id="openPacket" class="primary">Open packet</button><select id="packetSelect" aria-label="Packet date"></select></div><p id="warning" class="warn"></p></section>
+<section class="card packet"><div class="eyebrow">DAILY PACKET</div><h2 id="packetTitle">Today’s work</h2><p id="packetInfo" class="muted"></p><div id="counts" class="counts"></div><div class="actions"><button id="openPacket" class="primary">Open packet</button><select id="packetSelect" aria-label="Packet date"></select></div><p id="warning" class="warn"></p>
+<div class="actions"><button id="requestPacket">Request tomorrow’s packet</button><button id="makeReport">Generate daily report</button></div>
+<pre id="cloudAction" role="status"></pre></section>
 <section class="card wide"><div class="eyebrow">WORK REVIEW</div><h2>Check your work</h2>
-<p class="muted">Upload your annotated packet. Your Mac reads it locally after syncing.</p>
+<p class="muted">Upload your annotated packet. Your annotated packet is reviewed by the hosted service.</p>
 <form id="workUpload"><label>Packet date <select id="workDay" required></select></label>
 <input type="file" id="workFile" accept="application/pdf,.pdf" required><button class="primary">Upload for review</button></form>
 <p id="workStatus" role="status" class="muted"></p><button id="showWork">Show review</button><div id="workResults" class="list"></div></section>

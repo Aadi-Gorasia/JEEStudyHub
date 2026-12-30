@@ -22,14 +22,22 @@ pending. Separate answer PDFs contain only available answer references.
 
 The hosted Telegram collector is implemented but disabled until a separate
 Telegram session is authorized and encrypted GitHub Actions secrets are set.
-It needs a new sign-in, not a copy of the live Mac session. The hosted runner
+The review workflow uses the same restricted edge credential. It needs a new sign-in, not a copy of the live Mac session. The hosted runner
 would have account access. The workflow runs every six hours when enabled.
 New files are processed temporarily on the runner, with source-page evidence
 uploaded to D1. Unrecognized material is recorded for attention.
 
-Cloud work-upload review and automatic marking are not connected yet. The
-Vercel desk explicitly indicates this in cloud mode. The existing Mac workflow
-must not be treated as a verified cloud replacement for that feature.
+Cloud work uploads accept PDFs up to 25 MB and retain them in D1 with a
+150 MB application storage limit. The hosted review workflow checks file
+integrity, compares question regions with the original, and uses cloud vision
+to read changed work. It runs every two hours when the hosted workflows are
+enabled. Unmapped answer keys and ambiguous marks remain uncertain. The review
+has been tested with synthetic PDFs, and requires a successful hosted run
+before it is considered operational. Reports can be generated in the desk.
+
+Original archives require object storage such as R2 for practical full-file
+retention. R2 subscription activation and possible usage charges require
+separate approval. No original archive deletion is performed.
 
 ## Credentials
 

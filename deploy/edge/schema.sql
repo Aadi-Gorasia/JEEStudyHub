@@ -75,3 +75,16 @@ CREATE TABLE IF NOT EXISTS collector_docs (
  cursor INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'pending',
  detail TEXT, updated TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS packet_layouts(day TEXT PRIMARY KEY,body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS submissions(
+ id TEXT PRIMARY KEY, day TEXT NOT NULL, size INTEGER NOT NULL, digest TEXT NOT NULL,
+ state TEXT NOT NULL, updated TEXT NOT NULL, detail TEXT
+);
+CREATE TABLE IF NOT EXISTS submission_chunks(
+ id TEXT NOT NULL, part INTEGER NOT NULL, body BLOB NOT NULL, PRIMARY KEY(id,part)
+);
+CREATE TABLE IF NOT EXISTS review_items(
+ submission TEXT NOT NULL, question TEXT NOT NULL, body TEXT NOT NULL,
+ PRIMARY KEY(submission,question)
+);

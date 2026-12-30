@@ -8,7 +8,7 @@ import worker,{plan,tick,localDay} from './worker.mjs';
 import {makePDF} from './pdf.mjs';
 class D1 {
  constructor(){this.db=new DatabaseSync(':memory:');this.db.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));}
- prepare(sql){const db=this.db;return {sql,args:[],bind(...args){this.args=args;return this;},
+ prepare(sql){const db=this.db;return {sql,args:[],bind(...args){this.args=args.map(v=>v instanceof ArrayBuffer?new Uint8Array(v):v);return this;},
   async first(){return db.prepare(sql).get(...this.args)??null;},
   async all(){return {results:db.prepare(sql).all(...this.args)};},
   async run(){return db.prepare(sql).run(...this.args);},
@@ -103,4 +103,20 @@ test('desk and collector credentials are restricted',async()=>{
  assert.equal((await scoped('/v1/questions',env.DESK_TOKEN,'POST',[])).status,401);
  assert.equal((await scoped('/v1/collect/state',env.COLLECTOR_TOKEN)).status,200);
  assert.equal((await scoped('/v1/status',env.COLLECTOR_TOKEN)).status,401);
+});
+test('cloud submission upload, review access and incomplete review guard',async()=>{
+ const env=setup();env.DESK_TOKEN='desk-'.repeat(10);env.COLLECTOR_TOKEN='collector-'.repeat(10);
+ await seed(env);await plan(env,day);
+ const req=(path,method,token,body,raw=false)=>worker.fetch(new Request('https://test'+path,{
+  method,headers:{Authorization:'Bearer '+token,...(body&&!raw?{'Content-Type':'application/json'}:{})},
+  ...(body?{body:raw?body:JSON.stringify(body)}:{})}),env);
+ const digest='a'.repeat(64),begin=await req('/v1/submission','POST',env.DESK_TOKEN,{day,digest,size:5});
+ assert.equal(begin.status,200);const {id}=await begin.json();
+ assert.equal((await req('/v1/submission/'+id+'/0','PUT',env.DESK_TOKEN,new TextEncoder().encode('%PDF-'),true)).status,200);
+ assert.equal((await req('/v1/submission/'+id+'/finish','POST',env.DESK_TOKEN,{})).status,200);
+ assert.equal((await req('/v1/submission/'+id+'/0','GET',env.DESK_TOKEN)).status,401);
+ const pending=await (await req('/v1/review/pending','GET',env.COLLECTOR_TOKEN)).json();
+ assert.equal(pending[0].id,id);
+ assert.equal((await req('/v1/review/packet/'+day,'GET',env.COLLECTOR_TOKEN)).status,200);
+ assert.equal((await req('/v1/review/record','POST',env.COLLECTOR_TOKEN,{submission:id,items:[],done:true})).status,400);
 });
