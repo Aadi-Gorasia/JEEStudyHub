@@ -136,6 +136,9 @@ function show(s){
  }
  if(!s.note_summaries?.length)empty($('noteSummaries'),'Waiting for the local notes worker.');
  $('jobs').replaceChildren();$('jobDetail').replaceChildren();
+ if(s.cloud_ai)item($('jobDetail'),'Cloud work checking',s.cloud_ai.enabled
+   ? 'Enabled · '+s.cloud_ai.usage+' / '+s.cloud_ai.limit+' calls today'+(s.cloud_ai.blocked?' · blocked until UTC midnight':'')
+   : 'Local Ollama only. Enable Cloudflare from the Mac with cloud-setup.');
  for(let j of s.jobs){
    let n=el('div','job');n.append(el('b','',j.name),el('small','',j.state),el('span','dot '+j.state));$('jobs').append(n);
    item($('jobDetail'),j.name+' · '+j.state,j.detail+' · '+j.updated.slice(0,16));

@@ -106,3 +106,24 @@ Focus changes, timetable edits and replacement of an existing packet require app
 On the private Study Desk, open **Check your work**, choose the original packet date and upload the annotated PDF. The Mac must be awake and connected to sync and run its local vision models. Use **Show review** to see incremental suggestions. The same review is available in the Mac dashboard under **Review work**. The local worker checks up to three marked regions per run and retries errors up to three times.
 
 The checker compares the blank and marked copies to read a single selected option, then asks the local model to solve the blank question separately. A visible edit alone does not establish completion or correctness. Numerical, multiple-correct and ambiguous markings need manual review. Model answers and explanations can be wrong even when the model sounds confident. Confirm the student's option and the verified answer to record a result. Confirmed examples can guide later visual readings. This is example-based feedback, not model-weight training. No unverified model score is counted as performance.
+
+### Optional free cloud work checking
+
+Cloudflare Workers AI can read and solve cropped question images using Gemma 4 26B. It is disabled by default. Images are sent to Cloudflare only after explicit local setup. Check account eligibility and use the **Free** plan. Do not upgrade or add paid services if you need zero cost.
+
+Create a Cloudflare API token with Workers AI Read and Edit permissions using the [official setup guide](https://developers.cloudflare.com/workers-ai/get-started/rest-api/). In Terminal on the Mac, run:
+
+```sh
+cd ~/Projects/Code/JEEStudyHub
+.venv/bin/python -m jeehub cloud-setup
+```
+
+The token is entered privately and stored in the Mac's private application folder with owner-only permissions. The Free plan has a daily allowance shared across models. The worker limits itself to 100 calls per UTC day, stops cloud calls on quota/auth errors, and falls back to Ollama if unavailable. A paid account can incur charges, so confirm your account is on Free. The call limit is not a billing limit.
+
+After setup, test one actual marked question with:
+
+```sh
+.venv/bin/python -m jeehub cloud-benchmark --day 2026-12-30
+```
+
+This sends that question's cropped images to Cloudflare and prints timing and provisional results. It does not record a grade. The Mac must remain awake and connected to run the worker and sync to Study Desk. No model's accuracy or daily coverage is guaranteed.

@@ -50,7 +50,8 @@ def status():
         from .notes import summaries
         from .homework import summaries as homework_summaries
         from .notices import recent
-        return {"note_summaries":summaries(db),"homework_summary":homework_summaries(homework),
+        from .cloud_ai import status as cloud_status
+        return {"cloud_ai":cloud_status(),"note_summaries":summaries(db),"homework_summary":homework_summaries(homework),
                 "schedule_notices":recent(db),"volumes":volume_status,"homework":homework,"backlog":backlog,"now":now().isoformat(),"monday":str(monday),"events":events,"tests":tests,
           "packets":packets,"jobs":[dict(r) for r in db.execute("SELECT * FROM jobs ORDER BY name")],
           "index":[dict(r) for r in db.execute("SELECT kind,state,count(*) count FROM documents GROUP BY kind,state")],

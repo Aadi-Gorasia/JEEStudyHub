@@ -6,12 +6,22 @@ from .store import connect, job, lock, now
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("command",choices=["init","index","collect","plan","review","cycle","serve","status","rebuild","transfer","notes","refresh-layout","typeset","typeset-ai","math-reader","vision-drafts","figure-trace","vision-preview","typeset-queue","answer-refs","doctor","work-check"])
+    p.add_argument("command",choices=["init","index","collect","plan","review","cycle","serve","status","rebuild","transfer","notes","refresh-layout","typeset","typeset-ai","math-reader","vision-drafts","figure-trace","vision-preview","typeset-queue","answer-refs","doctor","work-check","cloud-setup","cloud-status","cloud-benchmark"])
     p.add_argument("--manual",action="store_true")
     p.add_argument("--day")
     p.add_argument("--host",default="127.0.0.1")
     p.add_argument("--port",type=int,default=8765)
     a=p.parse_args()
+    if a.command=="cloud-status":
+        from .cloud_ai import status
+        return print(json.dumps(status(),indent=2))
+    if a.command=="cloud-benchmark":
+        from .cloud_ai import benchmark
+        if not a.day:p.error("--day is required")
+        return print(json.dumps(benchmark(a.day),indent=2))
+    if a.command=="cloud-setup":
+        from .cloud_ai import setup
+        return setup()
     if a.command=="doctor":
         from .doctor import run
         return print(json.dumps(run(),indent=2))
@@ -99,7 +109,8 @@ def main():
             print(rebuild(now().date()+timedelta(days=1)))
         elif a.command=="work-check":
             from .workcheck import tick
-            print(tick(day=a.day,limit=3))
+            from .cloud_ai import config
+            print(tick(day=a.day,limit=60 if config() else 3))
         elif a.command=="review":
             from .review import tick
             print(tick(force=a.manual))

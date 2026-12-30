@@ -7,3 +7,5 @@ if "jeehub.store" in sys.modules:
 from pathlib import Path
 TEMP=tempfile.TemporaryDirectory(prefix="jeehub-tests-")
 os.environ["JEEHUB_HOME"]=str(Path(TEMP.name)/"Hub")
+
+os.environ["JEEHUB_PRIVATE"]=str(Path(TEMP.name)/"Private")

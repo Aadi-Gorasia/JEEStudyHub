@@ -36,6 +36,10 @@ def ask(model, prompt, images):
         raise RuntimeError(f"{model}: HTTP {exc.code}: {exc.read().decode(errors='replace')[:200]}") from exc
 
 def check(original, submitted, example=None):
+    from . import cloud_ai
+    cloud=bool(cloud_ai.config())
+    fallback=None
+    if cloud:example=None  # Keep cloud requests small and omit unrelated student work.
     reader=os.environ.get("JEEHUB_READ_MODEL","qwen2.5vl:3b")
     solver=os.environ.get("JEEHUB_SOLVE_MODEL","qwen2.5vl:3b")
     prefix=""
@@ -44,7 +48,15 @@ def check(original, submitted, example=None):
         a,b,label=example
         images=[a,b,original,submitted]
         prefix=f"Images 1 and 2 are a verified example with final selection {label}. Images 3 and 4 are the new blank and marked question. Read only the new question. "
-    read=ask(reader, prefix+"""Compare the blank printed question and the student's marked copy.
+    def request(model,prompt,images):
+        nonlocal cloud,fallback
+        if cloud:
+            try:return cloud_ai.ask(prompt,images)
+            except (OSError,ValueError,KeyError,IndexError,RuntimeError) as exc:
+                fallback=type(exc).__name__
+                cloud=False
+        return ask(model,prompt,images)
+    read=request(reader, prefix+"""Compare the blank printed question and the student's marked copy.
 Read ONLY the student's final selected option. Ignore printed text and intermediate workings.
 If no clear single final selection, multiple selections, numerical answer or ambiguous marks,
 return selected null. Return JSON {"selected": "A" or "B" or "C" or "D" or null,
@@ -52,8 +64,9 @@ return selected null. Return JSON {"selected": "A" or "B" or "C" or "D" or null,
              images)
     selected=read.get("selected")
     if selected not in ("A","B","C","D"):
-        return {"selected":None,"evidence":str(read.get("evidence",""))[:400],"reason":"No clear single option"}
-    answer=ask(solver, """Solve this printed JEE question independently. Work through
+        return {"selected":None,"evidence":str(read.get("evidence",""))[:400],"reason":"No clear single option",
+                "provider":"cloudflare" if cloud else "ollama"}
+    answer=request(solver, """Solve this printed JEE question independently. Work through
 the physics, chemistry or mathematics carefully, then match your result to the
 printed options. Return the matching letter in answer and your actual calculation
 in reason. Set uncertain to true and answer to null if unreadable, ambiguous,
@@ -62,6 +75,7 @@ multiple-correct or numerical. Never invent a matching option.""",[original])
     if predicted not in ("A","B","C","D"):predicted=None
     return {"selected":selected,"predicted":predicted,"evidence":str(read.get("evidence",""))[:400],
             "reason":str(answer.get("reason",""))[:1600],
+            "provider":"cloudflare" if cloud else "ollama","cloud_fallback":fallback,
             "uncertain":answer.get("uncertain") is not False or predicted is None}
 
 def feedback(day, question, selected, answer):
@@ -132,6 +146,7 @@ def tick(day=None, limit=1):
             subs=db.execute("SELECT * FROM submissions WHERE (? IS NULL OR day=?) ORDER BY day DESC",
                             (day,day)).fetchall()
             count=0
+            local_count=0
             for sub in subs:
                 packet=db.execute("SELECT path,manifest FROM packets WHERE day=?",(sub["day"],)).fetchone()
                 if not packet:continue
@@ -157,9 +172,10 @@ def tick(day=None, limit=1):
                             (*key,state,json.dumps(detail),attempts,now().isoformat()))
                         db.commit()
                         count+=1
+                        if detail.get("provider")!="cloudflare":local_count+=1
                         job(db,"work-check","attention" if state=="error" else "ok",
                             f'{sub["day"]}: {state}, question {q["number"]}')
-                        if count>=limit:return count
+                        if count>=limit or local_count>=3:return count
             job(db,"work-check","ok","No remaining eligible questions")
             return count
         finally:db.close()

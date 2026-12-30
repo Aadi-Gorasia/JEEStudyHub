@@ -75,7 +75,7 @@ def publish_reviews(db):
         for item in items:
             d=item["detail"]
             compact.append({**item,"detail":{k:(str(v)[:180] if isinstance(v,str) else v)
-              for k,v in d.items() if k in ("selected","predicted","reason","evidence","uncertain","error")}})
+              for k,v in d.items() if k in ("selected","predicted","reason","evidence","uncertain","error","provider","cloud_fallback")}})
         value={"state":"review","items":compact}
         digest=hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
         marker="cloud-review-hash:"+day
