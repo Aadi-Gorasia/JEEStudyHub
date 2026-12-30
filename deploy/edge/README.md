@@ -9,11 +9,11 @@ the timetable and set tomorrow's focus without a Mac relay.
 
 ## Current limits
 
-The existing packet PDFs and indexed source-page evidence have been migrated.
-The complete original source and book archives have not been migrated. D1 Free
-has a 500 MB database limit. R2 or another suitable object store is needed for
-full archive storage, with its own plan and billing terms. No paid storage was
-activated by this project.
+The existing packet PDFs and a bounded set of indexed source-page evidence
+have been migrated. The complete original library is not queryable by the
+planner. Free D1 storage is limited to 500 MB per database and 5 GB per
+account, with daily read and write limits. See the private archive instructions
+below for a separate encrypted backup. No paid storage is required or enabled.
 
 Visual transcription uses two model passes and rejects incomplete or unsupported
 questions. Agreement is not proof of correctness. Extraction is rate limited
@@ -35,10 +35,6 @@ enabled. Unmapped answer keys and ambiguous marks remain uncertain. The review
 has been tested with synthetic PDFs, and requires a successful hosted run
 before it is considered operational. Reports can be generated in the desk.
 
-Original archives require object storage such as R2 for practical full-file
-retention. R2 subscription activation and possible usage charges require
-separate approval. No original archive deletion is performed.
-
 ## Credentials
 
 Worker secrets are HUB_TOKEN (administration), COLLECTOR_TOKEN (collector
@@ -57,22 +53,33 @@ Wrangler against the intended account and database. Schema changes must be
 applied before deployment. SQL exports contain private study data and must
 remain outside the repository.
 
-## Private archive migration
+## Free private archive backup
 
 The archive inventory covers the study library, Telegram imports, packet
-outputs, submissions and reports. A sanitized SQLite snapshot excludes runtime
-settings, job records and agent-run logs. Credentials and model files are not
-included. The current inventory is approximately 11.79 GiB after deduplication.
+outputs, submissions and reports. The sanitized SQLite snapshot excludes
+runtime settings, job records and agent-run logs. Credentials and model
+files are excluded. The deduplicated inventory is approximately 11.79 GiB.
 
-R2 must be activated by the account owner and a private Standard bucket named
-`jee-study-hub-archive` must exist. R2 has usage-based charges above its free
-allowance. Once activated, deploy with
-`wrangler deploy --config deploy/edge/wrangler.archive.toml`, then run
-`.venv/bin/python scripts/migrate_cloud_archive.py --upload --max-gib 14`.
-The uploader checks each part against its SHA-256 and verifies the remote
-manifest. It resumes from existing verified parts and never deletes local files.
-The hosted collector archives newly received Telegram attachments after the
-binding is available. Keep the archive configuration for future deployments
-so the binding is retained.
+The archive can be packed into authenticated, encrypted 48 MiB parts using
+the Study Hub access key. Keep that key safe separately. Losing it makes
+the archive unrecoverable. Upload the entire parts folder, including
+`index.json`, to private storage with sufficient free space. Check the
+storage quota first. A Drive backup is cold storage and is not directly
+readable by the live planner. The local source files are never deleted.
 
-Never commit the private inventory, SQLite snapshot or credentials.
+```sh
+.venv/bin/python scripts/pack_private_archive.py verify /path/to/parts
+.venv/bin/python scripts/pack_private_archive.py restore /path/to/parts --output /path/to/new-folder
+```
+
+Verification prompts for the access key, reads every part and checks all
+object hashes without writing a restored copy. Restoration creates a new
+folder with a manifest and content-addressed objects. The manifest maps
+original names to object hashes. Never commit the private inventory,
+snapshot, parts or credentials.
+
+The optional R2 integration is disabled unless separately configured.
+Do not activate it for a zero-cost deployment. Cloudflare free quotas can
+stop jobs when exhausted, and Cloud AI output remains unverified until
+checked against its source. The cloud planner does not automatically
+import encrypted Drive backups.
