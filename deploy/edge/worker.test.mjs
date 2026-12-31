@@ -73,6 +73,19 @@ test('missing material stays pending and daily reporting runs',async()=>{
  const status=await (await call(env,'/v1/status')).json();
  assert.ok(status.jobs.some(j=>j.kind==='plan'&&j.state==='pending'));
 });
+test('past tests cannot override current homework and aliases map to source chapters',async()=>{
+ const env=setup();
+ await call(env,'/v1/events','POST',[
+  {id:'old',day:'2026-12-01',kind:'test',subject:'Physics',topic:'Fluids - viscosity'},
+  {id:'hw',day:'2026-12-04',kind:'homework',subject:'Physics',topic:'SHM - Linear SHM'}
+ ]);
+ await call(env,'/v1/focus/'+day,'POST',{subject:'Physics'});
+ const p=await plan(env,day);
+ assert.equal(p.state,'waiting');
+ assert.ok(p.shortages[0].includes('Oscillations'));
+ const target=await env.DB.prepare("SELECT value FROM settings WHERE key=?").bind('targets:'+day).first();
+ assert.equal(JSON.parse(target.value).Physics,'Oscillations');
+});
 test('collector cursors advance atomically and reject invalid messages',async()=>{
  const env=setup();
  assert.equal((await call(env,'/v1/collect/message','POST',{chat:'-123',message:10,events:[],removed:[]})).status,200);

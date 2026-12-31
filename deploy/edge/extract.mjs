@@ -76,10 +76,13 @@ export async function extractOne(env,now=new Date()){
   WHERE id=(SELECT e.id FROM extraction e JOIN questions q ON q.id=e.id
    WHERE (e.state='pending' AND e.retry_at<=?) OR (e.state='running' AND e.lease<?)
    ORDER BY EXISTS(SELECT 1 FROM issued i WHERE i.question=q.id),
+   EXISTS(SELECT 1 FROM settings s,json_each(CASE WHEN json_valid(s.value) THEN s.value ELSE '{}' END) t
+     WHERE s.key IN ('targets:'||?, 'targets:'||date(?,'+1 day'))
+       AND t.key=q.subject AND lower(t.value)=lower(q.chapter)) DESC,
    EXISTS(SELECT 1 FROM events v WHERE v.subject=q.subject AND lower(v.topic)=lower(q.chapter)
      AND v.day BETWEEN date(?,'-2 days') AND date(?,'+7 days')) DESC,
    CASE WHEN q.subject=? THEN 0 ELSE 1 END,e.attempts,q.id LIMIT 1)
-  RETURNING *`,sec+600,stamp(),sec,sec,day,day,preferred).first();
+  RETURNING *`,sec+600,stamp(),sec,sec,day,day,day,day,preferred).first();
  if(!job)return;
  const update=(state,detail,retry)=>sql(env,`UPDATE extraction SET state=?,detail=?,retry_at=?,lease=0,updated=? WHERE id=?`,
   state,String(detail).slice(0,500),retry,stamp(),job.id).run();

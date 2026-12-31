@@ -4,6 +4,7 @@ import {extractOne} from './extract.mjs';
 import {collectorAPI} from './collector-api.mjs';
 import {reviewAPI} from './review-api.mjs';
 import {archiveAPI} from './archive-api.mjs';
+import {canonicalTopic} from './topics.mjs';
 const SUBJECTS=['Physics','Chemistry','Mathematics'];
 const KINDS=['module','dpp','practice','book'];
 const dayRE=/^\d{4}-\d{2}-\d{2}$/;
@@ -100,16 +101,20 @@ export async function plan(env,day){
  const events=await all(env,'SELECT * FROM events WHERE day BETWEEN ? AND ? ORDER BY day,start',plus(day,-30),plus(day,7));
  const focus=await first(env,'SELECT value FROM settings WHERE key=?','focus:'+day);
  const subjects=focus&&SUBJECTS.includes(focus.value)?[focus.value]:SUBJECTS;
- const questions=[], shortages=[];
+ const questions=[], shortages=[],targets={};
  for(const subject of subjects){
   const relevant=events.filter(e=>e.subject===subject&&e.kind!=='class');
-  const tests=relevant.filter(e=>e.kind==='test'&&e.topic).sort((a,b)=>a.day.localeCompare(b.day));
+  const tests=relevant.filter(e=>e.kind==='test'&&e.topic&&e.day>=day).sort((a,b)=>a.day.localeCompare(b.day));
+  const past=relevant.filter(e=>e.kind==='test'&&e.topic&&e.day<day).sort((a,b)=>b.day.localeCompare(a.day));
   const hw=relevant.filter(e=>e.kind==='homework'&&e.topic&&e.day<=day).sort((a,b)=>b.day.localeCompare(a.day));
   const urgent=tests.find(e=>e.day<=plus(day,2));
   const weak=await first(env,`SELECT q.chapter,count(*) AS n FROM results r JOIN questions q ON q.id=r.question
     WHERE q.subject=? AND r.verdict='incorrect' AND r.day<=? AND r.day>=? GROUP BY q.chapter ORDER BY n DESC LIMIT 1`,subject,plus(day,-1),plus(day,-14));
-  const chapter=urgent?.topic||hw[0]?.topic||weak?.chapter||tests[0]?.topic||relevant.find(e=>e.kind==='revision')?.topic;
+  const raw=urgent?.topic||hw[0]?.topic||weak?.chapter||tests[0]?.topic||
+   relevant.find(e=>e.kind==='revision')?.topic||past[0]?.topic;
+  const chapter=canonicalTopic(subject,raw);
   if(!chapter){shortages.push(subject+': no confirmed topic');continue;}
+  targets[subject]=chapter;
   const candidates=await all(env,`SELECT q.*,d.shapes FROM questions q LEFT JOIN question_diagrams d ON d.id=q.id
    WHERE q.subject=? AND lower(q.chapter)=lower(?) AND q.ready=1
    AND NOT EXISTS(SELECT 1 FROM issued i WHERE i.fingerprint=q.fingerprint OR i.question=q.id)
@@ -121,8 +126,10 @@ export async function plan(env,day){
   for(const q of unique){if(picked.length>=20)break;if(!used.has(q.fingerprint)){picked.push(q);used.add(q.fingerprint);}}
   if(picked.length<20){shortages.push(subject+': only '+picked.length+' verified unused questions for '+chapter);continue;}
   // Additional questions remain available as optional practice, without marking them issued.
-  for(const q of picked)questions.push({...q,shapes:q.shapes?JSON.parse(q.shapes):[],reason:urgent?'Upcoming test':hw[0]?'Current homework':'Scheduled revision'});
+  for(const q of picked)questions.push({...q,shapes:q.shapes?JSON.parse(q.shapes):[],
+   reason:urgent?'Upcoming test':hw[0]?'Current homework':'Scheduled revision'});
  }
+ await run(env,'INSERT OR REPLACE INTO settings VALUES(?,?)','targets:'+day,JSON.stringify(targets));
  if(shortages.length)return {day,state:'waiting',shortages,questions:[]};
  const packet={day,state:'published',questions,events,created:stamp()};
  // A single transaction prevents partial publication and enforces cross-day deduplication.
@@ -155,7 +162,7 @@ async function report(env,period){
 async function enqueue(env,kind,day){
  const key=kind+':'+day;
  await run(env,`INSERT INTO jobs(key,kind,day,state,updated) VALUES(?,?,?,'pending',?)
-  ON CONFLICT(key) DO UPDATE SET state=CASE WHEN jobs.state='done' THEN jobs.state ELSE 'pending' END,updated=excluded.updated`,
+  ON CONFLICT(key) DO UPDATE SET state=CASE WHEN jobs.state IN ('done','running') THEN jobs.state ELSE 'pending' END,updated=excluded.updated`,
   key,kind,day,stamp());return key;
 }
 export async function tick(env,now=new Date()){
@@ -317,7 +324,9 @@ async function fetchAPI(req,env){
    return r?json(JSON.parse(r.body)):json({error:'Report not ready'},404);
   }
   if(kind==='plan'&&method==='POST'&&day){
-   await enqueue(env,'plan',day);return json({queued:true},202);
+   const key=await enqueue(env,'plan',day);
+   await run(env,"UPDATE jobs SET lease=0 WHERE key=? AND state='pending'",key);
+   return json({queued:true},202);
   }
   if(kind==='focus'&&method==='POST'&&day){
    const b=await body(req);
