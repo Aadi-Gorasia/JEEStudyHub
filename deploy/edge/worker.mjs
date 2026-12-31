@@ -94,7 +94,7 @@ async function importRows(env,kind,rows){
  q.id,q.day,q.kind,q.subject,q.topic,q.start??null,q.end??null,stamp()));
  await env.DB.batch(prepared);return {imported:rows.length};
 }
-export async function plan(env,day){
+export async function plan(env,day,prepareOnly=false){
  if(!dateOK(day))throw Error('Invalid day');
  const existing=await first(env,'SELECT body FROM packets WHERE day=?',day);
  if(existing)return JSON.parse(existing.body);
@@ -115,6 +115,7 @@ export async function plan(env,day){
   const chapter=canonicalTopic(subject,raw);
   if(!chapter){shortages.push(subject+': no confirmed topic');continue;}
   targets[subject]=chapter;
+  if(prepareOnly)continue;
   const candidates=await all(env,`SELECT q.*,d.shapes FROM questions q LEFT JOIN question_diagrams d ON d.id=q.id
    WHERE q.subject=? AND lower(q.chapter)=lower(?) AND q.ready=1
    AND NOT EXISTS(SELECT 1 FROM issued i WHERE i.fingerprint=q.fingerprint OR i.question=q.id)
@@ -130,6 +131,7 @@ export async function plan(env,day){
    reason:urgent?'Upcoming test':hw[0]?'Current homework':'Scheduled revision'});
  }
  await run(env,'INSERT OR REPLACE INTO settings VALUES(?,?)','targets:'+day,JSON.stringify(targets));
+ if(prepareOnly)return {day,state:'prepared',targets};
  if(shortages.length)return {day,state:'waiting',shortages,questions:[]};
  const packet={day,state:'published',questions,events,created:stamp()};
  // A single transaction prevents partial publication and enforces cross-day deduplication.
@@ -168,6 +170,13 @@ async function enqueue(env,kind,day){
 export async function tick(env,now=new Date()){
  const today=localDay(now),local=new Date(now.getTime()+330*60000);
  const hh=local.getUTCHours(),mm=local.getUTCMinutes(),time=hh*60+mm;
+ // Prepare tomorrow's source targets in advance so extraction can run before publication.
+ const tomorrow=plus(today,1),secondsNow=Math.floor(now.getTime()/1000);
+ const prepared=await first(env,'SELECT value FROM settings WHERE key=?','prepared:'+tomorrow);
+ if(!prepared||secondsNow-Number(prepared.value)>=900){
+  await plan(env,tomorrow,true);
+  await run(env,'INSERT OR REPLACE INTO settings VALUES(?,?)','prepared:'+tomorrow,String(secondsNow));
+ }
  // Every run also repairs missed deadlines after an outage.
  if(time>=120)await enqueue(env,'plan',today);
  if(time>=1380)await enqueue(env,'report',today);
@@ -325,8 +334,28 @@ async function fetchAPI(req,env){
   }
   if(kind==='plan'&&method==='POST'&&day){
    const key=await enqueue(env,'plan',day);
-   await run(env,"UPDATE jobs SET lease=0 WHERE key=? AND state='pending'",key);
-   return json({queued:true},202);
+   const existing=await first(env,'SELECT body FROM packets WHERE day=?',day);
+   if(existing){
+    await publishFiles(env,JSON.parse(existing.body));
+    await run(env,"UPDATE jobs SET state='done',detail=NULL,lease=0,updated=? WHERE key=?",stamp(),key);
+    return json({queued:false,state:'published'},200);
+   }
+   const seconds=Math.floor(Date.now()/1000);
+   const claimed=await first(env,`UPDATE jobs SET state='running',lease=?,attempts=attempts+1,updated=?
+     WHERE key=? AND (state='pending' OR (state='running' AND lease<?)) RETURNING key`,
+     seconds+300,stamp(),key,seconds);
+   if(!claimed)return json({queued:true},202);
+   try{
+    const packet=await plan(env,day);
+    if(packet.state!=='published')throw Error(packet.shortages.join('; '));
+    await publishFiles(env,packet);
+    await run(env,"UPDATE jobs SET state='done',detail=NULL,lease=0,updated=? WHERE key=?",stamp(),key);
+    return json({queued:false,state:'published'},200);
+   }catch(error){
+    await run(env,"UPDATE jobs SET state='pending',detail=?,lease=?,updated=? WHERE key=?",
+      String(error.message).slice(0,500),seconds+900,stamp(),key);
+    return json({queued:true,state:'waiting',detail:String(error.message).slice(0,500)},202);
+   }
   }
   if(kind==='focus'&&method==='POST'&&day){
    const b=await body(req);
@@ -382,7 +411,8 @@ export default {
  async scheduled(controller,env,ctx){const bindings={...env,DB:env.DB,AI:env.AI,FILES:smallFiles(env.DB)};
   ctx.waitUntil((async()=>{
    await run(bindings,"INSERT OR REPLACE INTO settings VALUES('last-cron',?)",stamp());
-   const results=await Promise.allSettled([tick(bindings,new Date(controller.scheduledTime)),extractOne(bindings,new Date(controller.scheduledTime))]);
+   const at=new Date(controller.scheduledTime);
+   const results=await Promise.allSettled([tick(bindings,at),...Array.from({length:3},()=>extractOne(bindings,at))]);
    const errors=results.filter(r=>r.status==='rejected').map(r=>String(r.reason?.message||'Job failed').slice(0,200));
    await run(bindings,"INSERT OR REPLACE INTO settings VALUES('cron-errors',?)",JSON.stringify(errors));
   })());}

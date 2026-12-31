@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import worker,{plan,tick,localDay} from './worker.mjs';
 import {makePDF} from './pdf.mjs';
-import {vision} from './extract.mjs';
+import {vision,extractOne} from './extract.mjs';
 class D1 {
  constructor(){this.db=new DatabaseSync(':memory:');this.db.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));}
  prepare(sql){const db=this.db;return {sql,args:[],bind(...args){this.args=args.map(v=>v instanceof ArrayBuffer?new Uint8Array(v):v);return this;},
@@ -171,8 +171,41 @@ test('secondary free account handles primary cap without exceeding its own cap',
  try{
   assert.deepEqual(await vision(env,['abc'],'test'),{complete:true});
   assert.equal(calls,1);
-  env.DB.db.prepare('UPDATE settings SET value=? WHERE key=?').run('160','vision-secondary-calls:'+day);
+  env.DB.db.prepare('UPDATE settings SET value=? WHERE key=?').run('600','vision-secondary-calls:'+day);
   await assert.rejects(vision(env,['abc'],'test'),/limit/);
   assert.equal(calls,1);
  }finally{globalThis.fetch=saved;}
+});
+
+test('preparation records targets without issuing questions; manual publication is idempotent',async()=>{
+ const env=setup();await seed(env);
+ const prepared=await plan(env,day,true);
+ assert.equal(prepared.state,'prepared');
+ assert.equal(env.DB.db.prepare('SELECT count(*) n FROM issued').get().n,0);
+ assert.equal(env.DB.db.prepare('SELECT count(*) n FROM packets').get().n,0);
+ for(let i=0;i<2;i++){
+  const r=await call(env,'/v1/plan/'+day,'POST');
+  assert.equal(r.status,200);assert.equal((await r.json()).state,'published');
+ }
+ assert.equal(env.DB.db.prepare('SELECT count(*) n FROM packets').get().n,1);
+});
+test('extraction checks source crops and stops when target is published',async()=>{
+ const env=setup(),now=new Date('2026-12-05T04:00:00Z');
+ env.AI_ENABLED='true';
+ const db=env.DB.db;
+ db.prepare('INSERT INTO settings VALUES(?,?)').run('targets:2026-12-05',JSON.stringify({Physics:'Topic'}));
+ db.prepare('INSERT INTO questions VALUES(?,?,?,?,?,?,?,?,?,?)').run(
+  'sample','fp','Physics','Topic','module','Pending source','Source page',null,180,0);
+ db.prepare('INSERT INTO extraction(id,updated) VALUES(?,?)').run('sample','now');
+ db.prepare('INSERT INTO question_refs VALUES(?,?,?,?,?)').run('sample','doc',1,1,'[0,0,1,1]');
+ db.prepare('INSERT INTO question_images VALUES(?,?,?)').run('sample',0,new Uint8Array([1,2,3]));
+ db.prepare('INSERT INTO source_pages VALUES(?,?,?,?)').run('doc',1,0,new Uint8Array([4,5,6]));
+ let calls=0;
+ env.AI={run:async()=>({response:++calls===1?
+  {complete:true,text:'Find the value of x when x + 2 = 4.',shapes:[],seconds:120}:{match:true}})};
+ await extractOne(env,now);
+ assert.equal(db.prepare('SELECT ready FROM questions WHERE id=?').get('sample').ready,1);
+ assert.equal(calls,2);
+ db.prepare('INSERT INTO packets VALUES(?,?,?)').run('2026-12-05','{}','now');
+ await extractOne(env,now);assert.equal(calls,2);
 });
