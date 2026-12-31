@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import worker,{plan,tick,localDay} from './worker.mjs';
 import {makePDF} from './pdf.mjs';
+import {vision} from './extract.mjs';
 class D1 {
  constructor(){this.db=new DatabaseSync(':memory:');this.db.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));}
  prepare(sql){const db=this.db;return {sql,args:[],bind(...args){this.args=args.map(v=>v instanceof ArrayBuffer?new Uint8Array(v):v);return this;},
@@ -159,4 +160,19 @@ test('private archive parts, checksums, manifest and retrieval',async()=>{
  assert.equal((await req('/v1/archive/'+hash+'/commit','POST',env.COLLECTOR_TOKEN,commit)).status,200);
  const result=await req('/v1/archive/'+hash,'GET',env.COLLECTOR_TOKEN);
  assert.equal(Buffer.from(await result.arrayBuffer()).toString(),content.toString());
+});
+
+test('secondary free account handles primary cap without exceeding its own cap',async()=>{
+ const env=setup(),day=new Date().toISOString().slice(0,10);
+ env.SECOND_AI_ACCOUNT='a'.repeat(32);env.SECOND_AI_TOKEN='test-secret';
+ env.DB.db.prepare('INSERT INTO settings VALUES(?,?)').run('vision-calls:'+day,'160');
+ const saved=globalThis.fetch;let calls=0;
+ globalThis.fetch=async()=>{calls++;return Response.json({success:true,result:{choices:[{message:{content:'{"complete":true}'}}]}});};
+ try{
+  assert.deepEqual(await vision(env,['abc'],'test'),{complete:true});
+  assert.equal(calls,1);
+  env.DB.db.prepare('UPDATE settings SET value=? WHERE key=?').run('160','vision-secondary-calls:'+day);
+  await assert.rejects(vision(env,['abc'],'test'),/limit/);
+  assert.equal(calls,1);
+ }finally{globalThis.fetch=saved;}
 });
